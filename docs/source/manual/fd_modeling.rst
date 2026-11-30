@@ -2,8 +2,8 @@
 Frequency-domain CSEM modeling
 ==============================
 
-``fm.csem`` computes the electric and magnetic fields of one or more dipole
-transmitters at a set of receivers, for a 3D conductivity model at a single
+``fm.csem`` computes the electric and magnetic fields of one or more
+transmitters (electric dipoles, magnetic dipoles and wires) at a set of receivers, for a 3D conductivity model at a single
 frequency. The formulation is in :doc:`method`.
 
 Inputs
@@ -15,7 +15,20 @@ Besides the mesh and ``sigmas.txt``, ``preprocess.py -mode fm.csem`` takes:
    otherwise, so a multi-frequency survey needs one bundle per frequency.
    Each transmitter is ``freq x y z current length dip azimuth``, in Hz, m,
    A, m and degrees. The frequency can also be given once on the first line,
-   followed by 7-field rows (see :doc:`formats`).
+   followed by 7-field rows (see :doc:`formats`). An optional column
+   ``transmitter`` (1-based, on every row) groups records into one
+   transmitter, e.g. a grounded wire or a loop given as segments: their
+   right-hand sides are summed, the solve has one column per transmitter and
+   the output one ``/sources/src{k}`` group per transmitter. An optional last
+   word ``electric``, ``magnetic`` or ``wire`` sets the kind of each record;
+   a ``wire`` record is integrated exactly along its segment, so wires need
+   not follow mesh edges. The secondary formulation takes grouped records and
+   wires with either background; magnetic dipoles need the model background
+   (``-background_sigma_file``, ``-csem_primary model``). The layered
+   primary field of a wire sums its dipoles; at a distance :math:`r` from the
+   wire, away from its ends, their galvanic fields cancel to about
+   :math:`\omega\mu\sigma r^2`, which bounds the accuracy of E there
+   (relative error about :math:`10^{-7}/(\omega\mu\sigma r^2)`).
 
 ``-receiver_filename``
    One ``x y z`` point per row.

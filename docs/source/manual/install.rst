@@ -64,12 +64,13 @@ See :doc:`quickstart` for a first run.
 
 Building
 --------
-``make`` builds all five binaries into ``build/``:
+``make`` builds all six binaries into ``build/``:
 
 - ``build/fm.csem`` - frequency-domain CSEM forward kernel
 - ``build/fm.tdcsem`` - time-domain CSEM forward kernel
 - ``build/fm.mt`` - MT forward kernel
 - ``build/im.csem`` - CSEM inverse kernel
+- ``build/im.mt`` - MT inverse kernel
 - ``build/petgem`` - dispatcher
 
 With ``USE_EXTRAE=1`` the binaries are suffixed ``.extrae``
@@ -85,7 +86,7 @@ Makefile targets
    * - Target
      - Description
    * - ``all`` (default)
-     - Build ``fm.csem``, ``fm.tdcsem``, ``fm.mt``, ``im.csem`` and ``petgem``
+     - Build ``fm.csem``, ``fm.tdcsem``, ``fm.mt``, ``im.csem``, ``im.mt`` and ``petgem``
    * - ``clean``
      - Remove ``build/`` and object files
    * - ``docs``

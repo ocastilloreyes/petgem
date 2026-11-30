@@ -3,7 +3,7 @@ Testing
 =======
 
 The `pytest <https://docs.pytest.org/>`_ suite under ``tests/`` covers the
-four kernels. The C harnesses link against the unchanged ``src/`` files, and
+five kernels. The C harnesses link against the unchanged ``src/`` files, and
 the end-to-end tests run the built binaries. ``tests/README.md`` lists the
 files and the exact checks.
 
@@ -58,6 +58,10 @@ Test levels
      - Primary field, secondary right-hand side and receivers on interfaces
      - 1-3
      - C harness ``test_csem_primary.c`` on 1 and 3 ranks
+   * - IM
+     - Neighbor smoother: transpose (dot-product identity), fixed cells
+     - -
+     - C harness ``test_smoother.c`` on 1 and 3 ranks
    * - CSEM
      - Response readers, total and secondary fields
      - -
@@ -75,6 +79,12 @@ Test levels
      - 1
      - ``im.csem -im_gradient_check`` on ``Hy`` and ``Ex,Zxy``; 1 L-BFGS
        iteration on ``Zxy``
+   * - IM MT
+     - Layered earth with an analytic 1D response
+     - 1-2
+     - ``im.mt`` predictions against the 1D impedance (order 2);
+       ``-im_gradient_check`` on the impedance and the tipper (2 ranks) and on
+       ``Zxy,Tzx,Tzy`` (3 ranks); 1 L-BFGS iteration
    * - TD
      - Half-space step-on response
      - 1-2
@@ -115,6 +125,10 @@ Running
    bash tests/im/build_bundle.sh
    PETGEM_IM_CSEM=build/im.csem pytest tests/im
 
+   # MT inversion on a layered earth
+   bash tests/im_mt/build_bundle.sh
+   PETGEM_IM_MT=build/im.mt pytest tests/im_mt
+
    # Time-domain CSEM half-space
    bash tests/tdcsem/build_bundle.sh
    PETGEM_FM_TDCSEM=build/fm.tdcsem pytest tests/tdcsem
@@ -148,6 +162,12 @@ Tolerances
   :math:`\varepsilon = 10^{-3}`, and the difference falls at least 50 times
   from :math:`\varepsilon = 10^{-2}`. One L-BFGS iteration on ``Zxy`` lowers
   the RMS.
+- The ``im.mt`` predictions of the layered model match the 1D
+  :math:`\rho_a` within 0.2 % and the phase within 0.25°; the diagonal
+  impedance stays below ``5e-3`` :math:`|Z_{xy}|` and the tipper below
+  ``2e-3``. The ``im.mt`` gradient check differs from the adjoint by less
+  than ``1e-6`` at :math:`\varepsilon = 10^{-4}`, and the difference falls at
+  least 50 times from :math:`\varepsilon = 10^{-2}` to :math:`10^{-3}`.
 
 Every test that solves a system uses a direct MUMPS solve, so none depends
 on iterative convergence.
@@ -169,7 +189,7 @@ Continuous integration
 ----------------------
 ``.github/workflows/ci.yml`` checks the format, builds the binaries and the MMS
 program in the CI image with ``-Werror``, and runs one job per suite: ``unit`` (harnesses), ``e2e`` (levels 4-5),
-``mms`` (level 6), ``mt``, ``im``, ``tdcsem`` and ``secondary``. On a push to ``develop``, the
+``mms`` (level 6), ``mt``, ``im``, ``im_mt``, ``tdcsem`` and ``secondary``. On a push to ``develop``, the
 jobs run only when the code or the docs change. Pull requests to ``master`` run
 everything. The ``ci-ok`` job fails unless every selected job succeeded.
 

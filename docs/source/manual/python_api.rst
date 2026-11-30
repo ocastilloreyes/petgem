@@ -39,7 +39,13 @@ Preprocessing
 
 .. autofunction:: petgem.readSourcesText
 
+.. autofunction:: petgem.wireSourceRows
+
+.. autofunction:: petgem.sourceEntries
+
 .. autofunction:: petgem.readObservedData
+
+.. autofunction:: petgem.readObservedErrors
 
 .. autofunction:: petgem.parseObservedSpec
 
@@ -48,6 +54,8 @@ Preprocessing
 .. autofunction:: petgem.readTdSourcesText
 
 .. autofunction:: petgem.readTdWaveformText
+
+.. autofunction:: petgem.readMtFrequenciesText
 
 Postprocessing
 --------------
@@ -58,6 +66,8 @@ Postprocessing
 .. autofunction:: petgem.readAllResponses
 
 .. autofunction:: petgem.readTdResponses
+
+.. autofunction:: petgem.readMtResponses
 
 .. autofunction:: petgem.readVectorH5
 

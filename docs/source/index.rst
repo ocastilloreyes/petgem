@@ -11,18 +11,25 @@ PETGEM's documentation
    \markboth{Introduction}{Introduction}
 
 **PETGEM** (Parallel Edge-element Toolkit for General Electromagnetic Modeling)
-is an open-source code for 3D electromagnetic modeling. It solves the CSEM
-forward problem in the frequency and time domains, the MT forward problem and
-the frequency-domain CSEM inverse problem. The electric field is discretized
+is an open-source code for 3D electromagnetic modeling and inversion.
+
+- **Forward modeling:** CSEM in the frequency domain, CSEM in the time domain
+  and MT.
+- **Inverse modeling:** CSEM in the frequency domain and MT (impedance and
+  tipper), with L-BFGS and adjoint-state gradients.
+
+The frequency-domain CSEM kernels, forward and inverse, solve for the total
+field or for the secondary field of a layered or per-material background. The
+electric field is discretized
 with high-order Nédélec (edge) finite elements of polynomial order 1 to 6 on
 unstructured tetrahedral meshes. **PETGEM** is written in C on top of
 `PETSc <https://petsc.org/release/>`_ and MPI.
 
-The repository provides four kernels and a dispatcher:
+The repository provides five kernels and a dispatcher:
 
 - ``fm.csem`` - Frequency-domain CSEM forward modeling:
-  computes the electric and magnetic fields of dipole sources for a given
-  conductivity model.
+  computes the electric and magnetic fields of dipole and wire sources for a
+  given conductivity model.
 
 - ``fm.tdcsem`` - Time-domain CSEM forward modeling:
   computes the transient response of a given conductivity model to a source
@@ -36,9 +43,14 @@ The repository provides four kernels and a dispatcher:
   estimates the subsurface conductivity from observed data with L-BFGS and
   adjoint-state gradients.
 
+- ``im.mt`` - MT inverse modeling:
+  estimates the subsurface conductivity from impedance and tipper data with
+  L-BFGS and adjoint-state gradients.
+
 - ``petgem`` - Dispatcher:
   runs any kernel through one command (``petgem fm.csem``,
-  ``petgem fm.tdcsem``, ``petgem fm.mt`` or ``petgem im.csem``).
+  ``petgem fm.tdcsem``, ``petgem fm.mt``, ``petgem im.csem`` or
+  ``petgem im.mt``).
 
 A small Python package under ``utils/`` (importable as ``petgem``) prepares the
 HDF5 input bundle that the kernels read and reads their results.
@@ -85,6 +97,7 @@ HDF5 input bundle that the kernels read and reads their results.
 
    manual/inverse_modeling
    manual/inverse_examples
+   manual/mt_inverse_modeling
 
 .. raw:: latex
 

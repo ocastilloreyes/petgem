@@ -263,9 +263,18 @@ references in the first-quadrant convention use
 
 Frequency-domain CSEM inverse problem
 -------------------------------------
-``im.csem`` inverts for the log-resistivity of every cell. The unknown is
-the perturbation :math:`x = \log\rho - \log\rho_0` with respect to the
-starting model :math:`\rho_0`, and the objective is
+``im.csem`` inverts for the log-resistivity of every cell. The unknown
+:math:`x` has one value per cell and gives the model
+
+.. math::
+
+   \log\rho = \log\rho_0 + S^2 x,
+
+where :math:`\rho_0` is the starting model and :math:`S` the neighbor
+smoother: on a free cell, the average over the cells that share a vertex with
+it, with weights :math:`1/d` (:math:`d` the distance between centroids) and
+no self-weight; on a fixed cell, the identity. The neighbors of a free cell
+include the fixed cells, which keep :math:`x = 0`. The objective is
 
 .. math::
 
@@ -280,7 +289,9 @@ missing,
 :math:`N` is the number of cells, :math:`\epsilon` the relative data error
 (``-im_error_level``) and :math:`\lambda` the Tikhonov weight
 (``-im_lambda``). The regularization term penalizes departure from the
-starting model.
+starting model; with :math:`S^2` it is the model covariance of a smoothness
+prior, :math:`\|x\|^2 = (\log\rho - \log\rho_0)^T C^{-1}(\log\rho - \log\rho_0)`
+with :math:`C = S^2 (S^2)^T` (`Egbert and Kelbert (2012)`_).
 
 The predicted data are field components at the receivers,
 :math:`E_i = Q_{E_i} e` and :math:`H_j = Q_{H_j} e / (i\omega\mu)`, or their
@@ -296,11 +307,15 @@ and the sources of all fitted components add up.
 
 The gradient is computed with the **adjoint-state method**: one forward and
 one adjoint solve per frequency, whatever the number of components, without
-forming the Jacobian. The model is
-updated with **limited-memory BFGS (L-BFGS)** (``-im_lbfgs_memory``,
-``-im_max_iter``). An optional neighbor smoother acts on the gradient
-(``-im_diag_weight``), and the cells of fixed materials are excluded from the
-update. Options are listed in :doc:`inverse_modeling`.
+forming the Jacobian. It gives :math:`g = \partial\Phi_d/\partial\log\rho`,
+the derivative of the data term with respect to the model, and the
+derivative with respect to :math:`x` is :math:`(S^2)^T g`. With
+:math:`S = D^{-1}W` on the free cells, :math:`W` the symmetric weights
+:math:`1/d` and :math:`D` their row sums, :math:`(S^2)^T = D\,S^2 D^{-1}`,
+so the transpose costs two sweeps of :math:`S`. The model is updated with **limited-memory BFGS
+(L-BFGS)** (``-im_lbfgs_memory``, ``-im_max_iter``), and the cells of fixed
+materials are excluded from the update. Options are listed in
+:doc:`inverse_modeling`.
 
 With ``-csem_formulation secondary``, :math:`e_p` is computed once on the
 cells of the free materials and on the cells with
@@ -309,6 +324,46 @@ cells of the free materials and on the cells with
 :math:`\partial b / \partial \sigma_e = i\omega\mu\, M_e\, e_p`, the
 gradient has the form of the total-field gradient with :math:`e` replaced by
 :math:`e_s + e_p`.
+
+MT inverse problem
+------------------
+``im.mt`` minimizes the objective of ``im.csem`` with the transfer functions
+:math:`Z` and :math:`T` of the ``fm.mt`` problem as data and
+:math:`w = 1/s`, :math:`s` the standard error of each datum (see
+:doc:`mt_inverse_modeling`). Each frequency has two solutions
+:math:`e^{(1)}, e^{(2)}`, one per polarization, and every transfer function
+depends on both. With
+:math:`H^{-1} = \begin{pmatrix} H_x^{(1)} & H_x^{(2)} \\ H_y^{(1)} & H_y^{(2)} \end{pmatrix}^{-1}`,
+the derivatives with respect to the fields of polarization :math:`p` are
+
+.. math::
+
+   \frac{\partial Z_{ij}}{\partial E_k^{(p)}} = \delta_{ik}\,(H^{-1})_{pj},
+   \qquad
+   \frac{\partial Z_{ij}}{\partial H_k^{(p)}} = -Z_{ik}\,(H^{-1})_{pj},
+   \qquad
+   \frac{\partial T_{zj}}{\partial H_z^{(p)}} = (H^{-1})_{pj},
+   \qquad
+   \frac{\partial T_{zj}}{\partial H_k^{(p)}} = -T_{zk}\,(H^{-1})_{pj},
+
+with :math:`k \in \{x, y\}`, so :math:`dZ = (dE - Z\,dH)\,H^{-1}` and
+:math:`dT = (dH_z - T\,dH)\,H^{-1}`. The adjoint source of polarization
+:math:`p` adds :math:`a\,\partial d/\partial E^{(p)}` through
+:math:`Q_E^T` and :math:`a\,\partial d/\partial H^{(p)}/(i\omega\mu)` through
+:math:`Q_H^T`. The two adjoint systems share the operator of the forward
+systems and are solved together. Each frequency adds to the gradient of cell
+:math:`e` the sum over both polarizations
+
+.. math::
+
+   \sum_{p=1}^{2} \mathrm{Re}\left(-2\,i\omega\mu\;\lambda^{(p)T} M_e\, e^{(p)}\right),
+
+with :math:`\lambda^{(p)}` the adjoint solution of polarization :math:`p`
+and :math:`M_e` the unit-conductivity mass matrix of cell :math:`e`, the
+term of ``im.csem`` with one right-hand side. The boundary right-hand
+side depends on the conductivity of the cells on
+:math:`\Gamma_2`-:math:`\Gamma_6`; these cells are fixed, so it does not
+depend on the free cells.
 
 Verification
 ------------
@@ -355,3 +410,4 @@ The definitions live in ``tests/mms/mms.h``. See :doc:`testing`.
 
 .. _Castillo-Reyes et al. (2022): https://doi.org/10.1016/j.cageo.2021.105030
 .. _Cai et al. (2017): https://doi.org/10.1016/j.jappgeo.2017.08.005
+.. _Egbert and Kelbert (2012): https://doi.org/10.1111/j.1365-246X.2011.05347.x
