@@ -35,11 +35,13 @@ PAGES = [
      "Transmitters and dipole sources, field formulation and background "
      "model, fields of a dipole in a layered medium (CSEM); time stepping, "
      "discrete charge and receiver time series (TD-CSEM); 1D boundary "
-     "field, boundary right-hand side and transfer functions (MT).",
-     ["csem.h", "csem_primary.h", "csem_layered.h", "tdcsem.h", "mt.h"]),
+     "field, boundary right-hand side, impedance and tipper and their "
+     "derivatives (MT).",
+     ["csem.h", "csem_primary.h", "csem_layered.h", "tdcsem.h", "mt.h", "mt_transfer.h"]),
     ("inversion", "Inversion",
-     "im.csem parameters, objective and gradient, and the L-BFGS optimizer.",
-     ["inversion.h", "lbfgs.h"]),
+     "Inversion core with its right-hand-side provider and data functional, "
+     "im.csem and im.mt problems, and the L-BFGS optimizer.",
+     ["inversion.h", "inversion_mt.h", "lbfgs.h"]),
 ]
 
 

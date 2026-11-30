@@ -19,6 +19,11 @@ Mode-specific arguments (validated by runPreprocessing):
     -mode fm.mt    requires -mt_frequency_filename
                      forbids  -source_filename, -im_source_filename,
                               -observed_filename
+    -mode im.mt    requires -mt_frequency_filename (one or more frequencies),
+                              -observed_filename
+                     forbids  -source_filename, -im_source_filename
+                     -observed_filename takes HDF5 files with /Zxx ... /Tzy
+                     and optional /<component>_error standard errors.
     -mode fm.tdcsem  requires -source_filename (7 fields per row, no frequency),
                               -tdcsem_waveform_filename, -tdcsem_t_end
                      forbids  -im_source_filename, -observed_filename,
@@ -63,6 +68,18 @@ Usage examples:
         -mesh_filename mesh_p1.msh \\
         -receiver_filename receivers.txt \\
         -mt_frequency_filename mt_frequency.txt \\
+        -sigma_file sigmas.txt \\
+        [-output_vtk model.vtu]
+
+    # MT inverse modeling
+    python3 utils/preprocess.py \\
+        -mode im.mt \\
+        -order 1 \\
+        -case_dir examples/<case> \\
+        -mesh_filename mesh_p1.msh \\
+        -receiver_filename receivers.txt \\
+        -mt_frequency_filename mt_frequencies.txt \\
+        -observed_filename observed_mt.h5 \\
         -sigma_file sigmas.txt \\
         [-output_vtk model.vtu]
 

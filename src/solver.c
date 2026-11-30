@@ -92,8 +92,8 @@ static PetscErrorCode verifyPrimalIsAgainstOperator(Mat A, IS primal) {
                           cnt[1] - cnt[0]));
   }
   if (cnt[0] > 0 && rmin[0] <= rmax[1] / 1.0e3) {
-    PetscCall(PetscPrintf(PetscObjectComm((PetscObject)A), "   WARNING: the smallest selected |diag| is not far above the general\n"
-                                                           "            range, so the selection is probably not the conductor.\n"));
+    PetscCall(logWarning(PetscObjectComm((PetscObject)A),
+                         "the smallest selected |diag| is not far above the general range; the selection is probably not the conductor"));
   }
   PetscCall(VecDestroy(&d));
   PetscFunctionReturn(PETSC_SUCCESS);
@@ -243,12 +243,10 @@ static PetscErrorCode buildHighSigmaPrimalIs(const DM dm, const Vec conductivity
     PetscCall(VecDestroy(&mark));
 
     PetscCall(MPIU_Allreduce(MPI_IN_PLACE, tot, 2, MPIU_INT, MPI_SUM, PetscObjectComm((PetscObject)dm)));
-    PetscCall(PetscPrintf(PetscObjectComm((PetscObject)dm),
-                          "   BDDC primal selection  = %" PetscInt_FMT " distinct dofs"
-                          "  (%" PetscInt_FMT " listed, so %.2fx duplicated across ranks;"
-                          " %" PetscInt_FMT " skipped as not owned)\n",
-                          (PetscInt)PetscRealPart(ndistinct), tot[0],
-                          tot[0] > 0 ? (double)tot[0] / PetscMax(PetscRealPart(ndistinct), 1.0) : 1.0, tot[1]));
+    PetscCall(logKvf(
+        PetscObjectComm((PetscObject)dm), "BDDC primal selection",
+        "%" PetscInt_FMT " distinct DOFs (%" PetscInt_FMT " listed, %.2fx duplicated across ranks; %" PetscInt_FMT " not owned)",
+        (PetscInt)PetscRealPart(ndistinct), tot[0], tot[0] > 0 ? (double)tot[0] / PetscMax(PetscRealPart(ndistinct), 1.0) : 1.0, tot[1]));
   }
   PetscCall(PetscFree(sel));
   PetscFunctionReturn(PETSC_SUCCESS);
@@ -331,10 +329,8 @@ PetscErrorCode setupBddcFromPetgemGradient(KSP ksp, Mat A, Mat G, PetscInt order
       PetscInt np, N;
       PetscCall(ISGetSize(primalVertices, &np));
       PetscCall(MatGetSize(A, &N, NULL));
-      PetscCall(PetscPrintf(PetscObjectComm((PetscObject)A),
-                            "  BDDC primal vertices   = %" PetscInt_FMT " listed (with cross-rank"
-                            " duplicates) of %" PetscInt_FMT " global dofs\n",
-                            np, N));
+      PetscCall(logKvf(PetscObjectComm((PetscObject)A), "BDDC primal vertices",
+                       "%" PetscInt_FMT " listed (with cross-rank duplicates) of %" PetscInt_FMT " global DOFs", np, N));
       PetscCall(PCBDDCSetPrimalVerticesIS(pc, primalVertices));
     }
   }
@@ -404,8 +400,9 @@ PetscErrorCode solveMaxwellSystem(const DM dm, const Mat A, const Mat B, const M
 }
 
 /**
- * @brief Returns the solver name of a configured KSP: the PC type, or the
- *        factorization package for LU/Cholesky.
+ * @brief Returns the solver name of a configured KSP: "<ksp> + <pc>", with
+ *        the factorization package in parentheses for LU/Cholesky
+ *        (e.g. "preonly + lu (mumps)", "gmres + bddc").
  *
  * @param[in]  ksp   KSP after KSPSetFromOptions().
  * @param[out] name  Solver name.
@@ -418,6 +415,7 @@ PetscErrorCode getSolverName(KSP ksp, char name[], size_t len) {
   PetscFunctionBeginUser;
 
   PC            pc;
+  KSPType       ktype;
   PCType        ptype;
   MatSolverType pkg = NULL;
   PetscBool     isfactor;
@@ -426,7 +424,11 @@ PetscErrorCode getSolverName(KSP ksp, char name[], size_t len) {
   PetscCall(PCGetType(pc, &ptype));
   PetscCall(PetscObjectTypeCompareAny((PetscObject)pc, &isfactor, PCLU, PCCHOLESKY, ""));
   if (isfactor) PetscCall(PCFactorGetMatSolverType(pc, &pkg));
-  PetscCall(PetscStrncpy(name, pkg ? pkg : (ptype ? ptype : "none"), len));
+  PetscCall(KSPGetType(ksp, &ktype));
+  if (pkg)
+    PetscCall(PetscSNPrintf(name, len, "%s + %s (%s)", ktype ? ktype : "none", ptype ? ptype : "none", pkg));
+  else
+    PetscCall(PetscSNPrintf(name, len, "%s + %s", ktype ? ktype : "none", ptype ? ptype : "none"));
 
   PetscFunctionReturn(PETSC_SUCCESS);
 }

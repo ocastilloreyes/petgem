@@ -33,15 +33,16 @@ HARNESS_SOURCES = {
     "test_dofs":     ["fe_nedelec.c", "fe_nodal.c"],
     "test_elements": ["fem.c", "fe_nedelec.c", "fe_nodal.c"],
     "test_boundary": ["grid.c", "common.c", "constants.c", "fem.c", "fe_nedelec.c", "fe_nodal.c"],
-    "test_mt1d":     ["mt.c", "io.c", "receiver_interp.c", "assembly.c", "grid.c", "common.c",
+    "test_mt1d":     ["mt.c", "mt_transfer.c", "io.c", "receiver_interp.c", "assembly.c", "grid.c", "common.c",
                       "constants.c", "fem.c", "fe_nedelec.c", "fe_nodal.c"],
-    "test_mt_rhs":   ["mt.c", "io.c", "receiver_interp.c", "assembly.c", "grid.c", "common.c",
+    "test_mt_rhs":   ["mt.c", "mt_transfer.c", "io.c", "receiver_interp.c", "assembly.c", "grid.c", "common.c",
                       "constants.c", "fem.c", "fe_nedelec.c", "fe_nodal.c"],
     "test_csem_layered": ["csem_layered.c"],
-    "test_csem_background": ["csem_primary.c", "csem_layered.c", "csem.c", "solver.c", "assembly.c", "receiver_interp.c",
+    "test_csem_background": ["csem_primary.c", "csem_layered.c", "csem.c", "csem_source.c", "solver.c", "assembly.c", "receiver_interp.c",
                              "grid.c", "io.c", "common.c", "constants.c", "fem.c", "fe_nedelec.c", "fe_nodal.c"],
-    "test_csem_primary": ["csem_primary.c", "csem_layered.c", "csem.c", "solver.c", "assembly.c", "receiver_interp.c",
+    "test_csem_primary": ["csem_primary.c", "csem_layered.c", "csem.c", "csem_source.c", "solver.c", "assembly.c", "receiver_interp.c",
                           "grid.c", "io.c", "common.c", "constants.c", "fem.c", "fe_nedelec.c", "fe_nodal.c"],
+    "test_smoother": ["inversion_smoother.c", "grid.c", "common.c", "constants.c", "fem.c", "fe_nedelec.c", "fe_nodal.c"],
 }
 
 #: Field components in a responses file.
@@ -130,20 +131,17 @@ def load_fields(h5py, path, group="fields"):
 
 
 def parse_grid_stats(stdout):
-    """Extract the '<label> = <int>' rows fm.csem prints (grouped thousands ok).
+    """Extract the '<label> = <int>' rows of the Mesh and FEM space sections (grouped thousands ok).
 
     Returns a dict of the numeric fields relevant to assembly verification
-    (vertices, edges, faces, cells, DOFs-per-entity, global DOFs). Missing keys
-    are absent.
+    (vertices, edges, faces, cells, DOFs per edge / face / cell interior and per
+    cell, global DOFs). Missing keys are absent.
     """
     import re
     labels = {
         "Number of vertices": "vertices", "Number of edges": "edges",
         "Number of faces": "faces", "Number of cells": "cells",
-        "DOFs per vertex": "dof_vertex", "DOFs per edge": "dof_edge",
-        "DOFs per face": "dof_face", "DOFs per volume": "dof_volume",
-        "DOFs per cell": "dof_cell", "Basis order": "order",
-        "Global DOFs": "dofs",
+        "Basis order": "order", "Global DOFs": "dofs",
     }
     stats = {}
     for line in stdout.splitlines():
@@ -151,8 +149,68 @@ def parse_grid_stats(stdout):
             continue
         lhs, rhs = line.split("=", 1)
         label = lhs.strip()
-        if label in labels:
+        if label == "DOFs edge / face / int.":
+            m = re.match(r"\s*(\d+) / (\d+) / (\d+) \((\d+) per cell\)", rhs)
+            if m:
+                stats.update(zip(("dof_edge", "dof_face", "dof_volume", "dof_cell"), map(int, m.groups())))
+        elif label in labels:
             digits = re.sub(r"[^\d-]", "", rhs)   # strip thousands spaces/commas
             if digits:
                 stats[labels[label]] = int(digits)
     return stats
+
+
+#: Datasets of a bundle's /sources group, with their width per dipole.
+SOURCE_DATASETS = {"freq": 1, "position": 3, "current": 1, "length": 1, "dipAngle": 1, "azimuthAngle": 1}
+
+
+def split_sources(h5py, src, dst, parts=2):
+    """Copy bundle src to dst with every dipole split into `parts` grouped dipoles.
+
+    Each dipole becomes `parts` dipoles at the same position with length / parts,
+    all in the transmitter of the original dipole (/sources/transmitter), so the
+    responses of dst equal those of src.
+    """
+    import numpy as np
+    shutil.copy(src, dst)
+    with h5py.File(str(dst), "r+") as f:
+        g = f["sources"]
+        n = g["current"].shape[0]
+        for name, width in SOURCE_DATASETS.items():
+            a = np.asarray(g[name]).reshape(n, width, -1)
+            a = np.repeat(a, parts, axis=0)
+            if name == "length":
+                a = a / parts
+            attrs = dict(g[name].attrs)
+            del g[name]
+            g.create_dataset(name, data=a.reshape(n * parts * width, -1))
+            g[name].attrs.update(attrs)
+        tx = np.zeros((n * parts, np.asarray(g["current"]).shape[1]))
+        tx[:, 0] = np.repeat(np.arange(n), parts)
+        g.create_dataset("transmitter", data=tx)
+        g["transmitter"].attrs.update(dict(g["current"].attrs))
+    return n
+
+
+def write_source_rows(h5py, src, dst, rows):
+    """Copy bundle src to dst with /sources replaced by `rows`.
+
+    rows: (N, 10) array, columns freq x y z current length dip azimuth
+    transmitter type, transmitter 0-based and type a CsemSourceType code.
+    """
+    import numpy as np
+    rows = np.asarray(rows, dtype=float).reshape(-1, 10)
+    shutil.copy(src, dst)
+    columns = {"freq": [0], "position": [1, 2, 3], "current": [4], "length": [5], "dipAngle": [6], "azimuthAngle": [7],
+               "transmitter": [8], "type": [9]}
+    with h5py.File(str(dst), "r+") as f:
+        g = f["sources"]
+        attrs = dict(g["current"].attrs)
+        for name in list(g):
+            del g[name]
+        for name, cols in columns.items():
+            data = np.zeros((rows.shape[0] * len(cols), 2))
+            data[:, 0] = rows[:, cols].reshape(-1)
+            g.create_dataset(name, data=data)
+            g[name].attrs.update(attrs)
+    return rows.shape[0]

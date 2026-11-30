@@ -21,6 +21,7 @@
 #include "grid.h"
 #include "io.h"
 #include "mt.h"
+#include "mt_transfer.h"
 #include "receiver_interp.h"
 
 /* Per-face record gathered for the 1D profile: zlo, zhi, sigma, h */
@@ -79,8 +80,8 @@ static PetscErrorCode viewGroup(PetscViewer viewer, const char *group, Vec v[], 
 /**
  * @brief Impedance, apparent resistivity, phase and tipper at the receivers.
  *
- * Per receiver: Z = [E1 E2][H1 H2]^-1 and T = [Hz1 Hz2][H1 H2]^-1 (Eq. A.3),
- * rho (Eq. A.4) and phi in degrees (Eq. A.5).
+ * Per receiver: Z = [E1 E2][H1 H2]^-1 and T = [Hz1 Hz2][H1 H2]^-1 (Eq. A.3,
+ * evalMtTransfer), rho (Eq. A.4) and phi in degrees (Eq. A.5).
  *
  * @param[in]  fields  Fields at the receivers of both polarizations.
  * @param[in]  omega   Angular frequency (rad/s).
@@ -111,19 +112,14 @@ static PetscErrorCode computeImpedance(Vec fields[MT_NUM_POLARIZATIONS][NUM_RECE
   for (PetscInt comp = 0; comp < 2; comp++) PetscCall(VecGetArray(T[comp], &t[comp]));
 
   for (PetscInt i = 0; i < n; i++) {
-    const PetscScalar E1x = f[0][RECV_EX][i], E1y = f[0][RECV_EY][i];
-    const PetscScalar H1x = f[0][RECV_HX][i], H1y = f[0][RECV_HY][i], H1z = f[0][RECV_HZ][i];
-    const PetscScalar E2x = f[1][RECV_EX][i], E2y = f[1][RECV_EY][i];
-    const PetscScalar H2x = f[1][RECV_HX][i], H2y = f[1][RECV_HY][i], H2z = f[1][RECV_HZ][i];
-    /* [H1 H2]^-1 = [H2y -H2x; -H1y H1x] / det */
-    const PetscScalar det = H1x * H2y - H2x * H1y;
+    MtReceiverFields fi;
+    PetscScalar      zi[MT_NUM_IMPEDANCE], ti[MT_NUM_TIPPER];
 
-    z[0][i] = (E1x * H2y - E2x * H1y) / det;
-    z[1][i] = (E2x * H1x - E1x * H2x) / det;
-    z[2][i] = (E1y * H2y - E2y * H1y) / det;
-    z[3][i] = (E2y * H1x - E1y * H2x) / det;
-    t[0][i] = (H1z * H2y - H2z * H1y) / det;
-    t[1][i] = (H2z * H1x - H1z * H2x) / det;
+    for (PetscInt k = 0; k < MT_NUM_POLARIZATIONS; k++)
+      for (PetscInt comp = 0; comp < NUM_RECEIVER_FIELDS; comp++) fi.field[k][comp] = f[k][comp][i];
+    evalMtTransfer(&fi, zi, ti);
+    for (PetscInt comp = 0; comp < MT_NUM_IMPEDANCE; comp++) z[comp][i] = zi[comp];
+    for (PetscInt comp = 0; comp < MT_NUM_TIPPER; comp++) t[comp][i] = ti[comp];
     for (PetscInt comp = 0; comp < 4; comp++) {
       r[comp][i] = PetscSqr(PetscAbsScalar(z[comp][i])) / (omega * MU);
       p[comp][i] = PetscAtan2Real(PetscImaginaryPart(z[comp][i]), PetscRealPart(z[comp][i])) * 180.0 / PETSC_PI;
@@ -184,9 +180,31 @@ PetscErrorCode readMtParams(MtParams *mtParams) {
 PetscErrorCode loadMtSettings(const PetgemParams *params, MtParams *mtParams) {
   PetscFunctionBeginUser;
 
+  PetscInt   n;
+  PetscReal *freqs;
+
+  PetscCall(loadMtFrequencies(params, &n, &freqs));
+  PetscCheck(n == 1, PETSC_COMM_SELF, PETSC_ERR_FILE_UNEXPECTED,
+             "loadMtSettings: /mt/freq has %" PetscInt_FMT " entries, expected 1 (bundle %s)", n, params->inputFile);
+  mtParams->frequency = freqs[0];
+  PetscCall(PetscFree(freqs));
+
+  PetscCheck(mtParams->frequency > 0.0, PETSC_COMM_SELF, PETSC_ERR_FILE_UNEXPECTED,
+             "loadMtSettings: /mt/freq = %g is not positive (bundle %s)", (double)mtParams->frequency, params->inputFile);
+
+  PetscFunctionReturn(PETSC_SUCCESS);
+}
+
+/**
+ * @brief Reads the MT frequencies from the bundle's /mt/freq dataset.
+ *
+ * Every rank reads the file; the values are not validated.
+ */
+PetscErrorCode loadMtFrequencies(const PetgemParams *params, PetscInt *numFreqs, PetscReal **freqs) {
+  PetscFunctionBeginUser;
+
   PetscViewer        viewer;
   Vec                freq;
-  PetscInt           n;
   const PetscScalar *arr;
 
   PetscCall(PetscViewerHDF5Open(PETSC_COMM_SELF, params->inputFile, FILE_MODE_READ, &viewer));
@@ -197,16 +215,12 @@ PetscErrorCode loadMtSettings(const PetgemParams *params, MtParams *mtParams) {
   PetscCall(PetscViewerHDF5PopGroup(viewer));
   PetscCall(PetscViewerDestroy(&viewer));
 
-  PetscCall(VecGetSize(freq, &n));
-  PetscCheck(n == 1, PETSC_COMM_SELF, PETSC_ERR_FILE_UNEXPECTED,
-             "loadMtSettings: /mt/freq has %" PetscInt_FMT " entries, expected 1 (bundle %s)", n, params->inputFile);
+  PetscCall(VecGetSize(freq, numFreqs));
+  PetscCall(PetscMalloc1(*numFreqs, freqs));
   PetscCall(VecGetArrayRead(freq, &arr));
-  mtParams->frequency = PetscRealPart(arr[0]);
+  for (PetscInt k = 0; k < *numFreqs; k++) (*freqs)[k] = PetscRealPart(arr[k]);
   PetscCall(VecRestoreArrayRead(freq, &arr));
   PetscCall(VecDestroy(&freq));
-
-  PetscCheck(mtParams->frequency > 0.0, PETSC_COMM_SELF, PETSC_ERR_FILE_UNEXPECTED,
-             "loadMtSettings: /mt/freq = %g is not positive (bundle %s)", (double)mtParams->frequency, params->inputFile);
 
   PetscFunctionReturn(PETSC_SUCCESS);
 }

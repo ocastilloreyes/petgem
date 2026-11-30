@@ -61,6 +61,8 @@ GUARDS=(
   '\brunForward\b|renamed function runForward - now runCsemForward (src/fm_csem.c)'
   '\brunInverse\b|renamed function runInverse - now runCsemInverse (src/im_csem.c)'
   '\brunTdCsemForward\b|renamed function runTdCsemForward - now runTdcsemForward (src/fm_tdcsem.c)'
+  '"-im_diag_weight"|removed option -im_diag_weight - the gradient is (S^2)^T g, with no self-weight'
+  '\bdiagGradientWeight\b|removed field ImParams.diagGradientWeight - the gradient is (S^2)^T g, with no self-weight'
 )
 
 echo "== check_doc_drift: removed-symbol guard =="

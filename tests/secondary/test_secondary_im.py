@@ -53,7 +53,7 @@ def im(tmp_path_factory):
 
 
 @pytest.mark.e2e
-@pytest.mark.parametrize("primary, report", [("model", "model, 3 material(s)"), ("layered", "layered, 2 layer(s)")])
+@pytest.mark.parametrize("primary, report", [("model", "model (3 materials)"), ("layered", "layered (2 layers)")])
 def test_gradient_check(im, h5py_mod, primary, report):
     proc, out = im(f"gc_{primary}", ["-csem_formulation", "secondary", "-csem_primary", primary, "-im_gradient_check",
                                      "-im_data_components", COMPONENTS, "-im_gradient_check_eps", ",".join(str(e) for e in STEPS)])
@@ -90,7 +90,7 @@ def test_layered_inversion(im, h5py_mod):
 def test_layered_source_in_free_cell_rejected(im):
     proc, _ = im("free_source", ["-csem_formulation", "secondary", "-csem_primary", "layered", "-im_fixed_materials", "2",
                                  "-im_max_iter", "1"], expect_ok=False)
-    assert proc.returncode != 0 and "lies in a free cell" in proc.stdout + proc.stderr
+    assert proc.returncode != 0 and "touches a free cell" in proc.stdout + proc.stderr
 
 
 @pytest.mark.e2e

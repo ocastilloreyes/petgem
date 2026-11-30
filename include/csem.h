@@ -21,24 +21,67 @@
 #define PETGEM_SIM_FM "fm.csem"
 
 /**
- * @brief A single CSEM transmitter (electric dipole) record.
+ * @brief Kind of a CSEM source record.
+ *
+ * Electric dipole: point dipole of moment I L d at the position. Magnetic
+ * dipole: point dipole of moment I A d, with A = length the effective area
+ * (m^2, turns included). Wire: straight segment of length L along d centered at
+ * the position, carrying I from its start to its end.
+ */
+typedef enum { CSEM_SOURCE_ELECTRIC = 0, CSEM_SOURCE_MAGNETIC = 1, CSEM_SOURCE_WIRE = 2, CSEM_NUM_SOURCE_TYPES } CsemSourceType;
+
+/** @brief Names of the source kinds, indexed by CsemSourceType. */
+extern const char *const csemSourceTypeNames[CSEM_NUM_SOURCE_TYPES];
+
+/**
+ * @brief A single CSEM source record (dipole or wire segment).
  */
 typedef struct {
-  PetscReal position[3];  /**< Transmitter position (x, y, z). */
-  PetscReal current;      /**< Electric current. */
-  PetscReal length;       /**< Dipole length. */
-  PetscReal dipAngle;     /**< Dip angle. */
-  PetscReal azimuthAngle; /**< Azimuth angle. */
+  PetscReal      position[3];  /**< Dipole position or segment center (x, y, z). */
+  PetscReal      current;      /**< Electric current (A). */
+  PetscReal      length;       /**< Dipole or segment length (m); effective area (m^2) of a magnetic dipole. */
+  PetscReal      dipAngle;     /**< Dip angle (degrees). */
+  PetscReal      azimuthAngle; /**< Azimuth angle (degrees). */
+  CsemSourceType type;         /**< Kind of source. */
 } CsemSource;
 
 /**
  * @brief A set of CSEM transmitters sharing one operating frequency.
+ *
+ * Without `transmitter`, dipole k of `sourceArray` is transmitter k. With it,
+ * `sourceArray` holds `numDipoles` dipoles and the dipoles of a transmitter
+ * are summed into one right-hand side (a wire or loop made of segments).
  */
 typedef struct {
   PetscReal   freq;        /**< Operating frequency (Hz). */
-  PetscInt    numSources;  /**< Total number of transmitters. */
-  CsemSource *sourceArray; /**< Array of `numSources` transmitter records. */
+  PetscInt    numSources;  /**< Number of transmitters (right-hand sides). */
+  CsemSource *sourceArray; /**< Dipole records: numSources, or numDipoles with `transmitter`. */
+  PetscInt    numDipoles;  /**< Number of dipoles when `transmitter` is set. */
+  PetscInt   *transmitter; /**< 0-based transmitter of each dipole, or NULL. */
 } CsemSourceSet;
+
+/**
+ * @brief Number of dipoles of a source set.
+ *
+ * @param[in] set  Source set.
+ *
+ * @return numDipoles with a transmitter map, numSources otherwise.
+ */
+static inline PetscInt csemNumDipoles(const CsemSourceSet *set) {
+  return set->transmitter ? set->numDipoles : set->numSources;
+}
+
+/**
+ * @brief Transmitter of a dipole.
+ *
+ * @param[in] set  Source set.
+ * @param[in] k    0-based dipole.
+ *
+ * @return 0-based transmitter of dipole k.
+ */
+static inline PetscInt csemDipoleTransmitter(const CsemSourceSet *set, PetscInt k) {
+  return set->transmitter ? set->transmitter[k] : k;
+}
 
 /**
  * @brief Adds the primary field of source k (0-based) to the fields at the receivers.
@@ -65,6 +108,8 @@ typedef enum {
   CSEM_SRC_LENGTH,
   CSEM_SRC_DIP,
   CSEM_SRC_AZIMUTH,
+  CSEM_SRC_TYPE,
+  CSEM_SRC_TRANSMITTER,
   CSEM_SRC_NUM_COLUMNS
 } CsemSourceColumn;
 
@@ -72,7 +117,9 @@ typedef enum {
  * @brief Reads the /sources group of a bundle as a row table.
  *
  * Row i holds entry i in CSEM_SRC_* column order: frequency, position,
- * current, length, dip and azimuth.
+ * current, length, dip, azimuth, type and transmitter. The optional datasets
+ * give defaults when absent: /sources/freq 0, /sources/type
+ * CSEM_SOURCE_ELECTRIC and /sources/transmitter the row index.
  *
  * @param[in]  bundleFile  Path to the PETGEM HDF5 bundle.
  * @param[out] numRows     Number of entries.
@@ -93,6 +140,8 @@ PetscErrorCode loadSourceRows(const char *bundleFile, PetscInt *numRows, PetscRe
  *   - /sources/length       Vec of N_src reals
  *   - /sources/dipAngle     Vec of N_src reals
  *   - /sources/azimuthAngle Vec of N_src reals
+ *   - /sources/type         optional CsemSourceType of each row
+ *   - /sources/transmitter  optional 0-based transmitter of each row, see createCsemSourceSet()
  *
  * @param[in]  params  Parameters; inputFile is read.
  * @param[out] sources    Transmitter set; sourceArray is allocated here.
@@ -103,7 +152,95 @@ PetscErrorCode loadSourceRows(const char *bundleFile, PetscInt *numRows, PetscRe
 PetscErrorCode loadCsemSources(const PetgemParams *params, CsemSourceSet *sources);
 
 /**
- * @brief Prints the "CSEM source(s)" section of the forward run report.
+ * @brief Builds a source set from rows of loadSourceRows().
+ *
+ * The transmitter ids must cover 0 .. T-1 and the dipoles of a transmitter
+ * must carry the same current. The map is kept only when some transmitter
+ * has more than one dipole.
+ *
+ * @param[in]  bundleFile  Bundle name, for error messages.
+ * @param[in]  numRows     Number of rows.
+ * @param[in]  rows        numRows x CSEM_SRC_NUM_COLUMNS reals.
+ * @param[out] sources     Source set; sourceArray and transmitter are allocated here.
+ *
+ * @return PetscErrorCode PETSC_SUCCESS on success,
+ *         or a PETSc error code otherwise.
+ */
+PetscErrorCode createCsemSourceSet(const char *bundleFile, PetscInt numRows, const PetscReal rows[], CsemSourceSet *sources);
+
+/**
+ * @brief Frees the dipole records and the transmitter map of a source set.
+ *
+ * @param[in,out] sources  Source set.
+ *
+ * @return PetscErrorCode PETSC_SUCCESS on success,
+ *         or a PETSc error code otherwise.
+ */
+PetscErrorCode destroyCsemSourceSet(CsemSourceSet *sources);
+
+/**
+ * @brief Prints the header of the source table of the run report.
+ *
+ * @param[in] comm  Communicator (rank 0 prints).
+ * @param[in] lead  Header text of the columns printed before the table,
+ *                  with its trailing separator ("" for none).
+ *
+ * @return PetscErrorCode PETSC_SUCCESS on success,
+ *         or a PETSc error code otherwise.
+ */
+PetscErrorCode logCsemSourceTableHeader(MPI_Comm comm, const char *lead);
+
+/**
+ * @brief Prints the source-table row of one transmitter: type, number of
+ *        records, center of the record positions, current and summed length
+ *        (area for magnetic dipoles).
+ *
+ * @param[in] comm     Communicator (rank 0 prints).
+ * @param[in] lead     Text of the columns printed before the row, with its
+ *                     trailing separator ("" for none).
+ * @param[in] sources  Source set.
+ * @param[in] t        Transmitter (0-based).
+ * @param[in] label    Number printed in the Source column.
+ *
+ * @return PetscErrorCode PETSC_SUCCESS on success,
+ *         or a PETSc error code otherwise.
+ */
+PetscErrorCode logCsemSourceTableRow(MPI_Comm comm, const char *lead, const CsemSourceSet *sources, PetscInt t, PetscInt label);
+
+/**
+ * @brief Prints the transmitters of a source set in the run report.
+ *
+ * The number of transmitters and of records by kind, followed by one
+ * subsection per transmitter, or one table row per transmitter when there are
+ * more than 8.
+ *
+ * @param[in] sources  Source set.
+ *
+ * @return PetscErrorCode PETSC_SUCCESS on success,
+ *         or a PETSc error code otherwise.
+ */
+PetscErrorCode logCsemTransmitters(const CsemSourceSet *sources);
+
+/**
+ * @brief Writes the attributes of transmitter k under groupPath.
+ *
+ * Every transmitter writes source_type (a csemSourceTypeNames entry, or
+ * "mixed") and current. A single record also writes x_pos, y_pos, z_pos,
+ * length, dip_angle and azimuth_angle; a grouped transmitter writes
+ * num_records and the summed length.
+ *
+ * @param[in] viewer     HDF5 viewer.
+ * @param[in] groupPath  Group of the transmitter.
+ * @param[in] sources    Source set.
+ * @param[in] k          0-based transmitter.
+ *
+ * @return PetscErrorCode PETSC_SUCCESS on success,
+ *         or a PETSc error code otherwise.
+ */
+PetscErrorCode writeCsemTransmitterAttributes(PetscViewer viewer, const char *groupPath, const CsemSourceSet *sources, PetscInt k);
+
+/**
+ * @brief Prints the "CSEM sources" section of the forward run report.
  *
  * @param[in] sources  Transmitter set loaded by loadCsemSources().
  *
@@ -125,19 +262,73 @@ PetscErrorCode logForwardSources(const CsemSourceSet *sources);
 PetscErrorCode setupCsemGrid(PetscInt order, DM *dm, Grid *grid);
 
 /**
- * @brief Assembles the CSEM right-hand side matrix.
+ * @brief Moment of a dipole record.
  *
- * Produces B with one column per transmitter, with Dirichlet boundary DOFs
- * eliminated, ready for solveMaxwellSystem.
+ * Electric dipole and wire: I L d (A m). Magnetic dipole: I A d (A m^2).
  *
- * @param[in]  sources  Transmitter set (one column of B per source).
- * @param[in]  dm       DMPlex mesh and H(curl) discretization.
- * @param[in]  grid     Finite-element grid descriptor.
- * @param[in]  constFactor  Fused-mode factor iωμ; ignored when Ms != NULL.
- * @param[out] B        Assembled right-hand side matrix.
+ * @param[in]  src     Source record.
+ * @param[out] moment  Moment along d = computeVectorRotation(azimuth, dip).
  *
  * @return PetscErrorCode PETSC_SUCCESS on success,
  *         or a PETSc error code otherwise.
+ */
+PetscErrorCode computeCsemSourceMoment(const CsemSource *src, PetscReal moment[NUM_DIMENSIONS]);
+
+/**
+ * @brief End points of a wire segment.
+ *
+ * @param[in]  src    Source record (any kind; the segment of length L along d centered at the position).
+ * @param[out] start  position - L d / 2.
+ * @param[out] end    position + L d / 2.
+ *
+ * @return PetscErrorCode PETSC_SUCCESS on success,
+ *         or a PETSc error code otherwise.
+ */
+PetscErrorCode computeCsemWireEnds(const CsemSource *src, PetscReal start[NUM_DIMENSIONS], PetscReal end[NUM_DIMENSIONS]);
+
+/**
+ * @brief Tests whether a source touches flagged cells on any rank.
+ *
+ * A dipole touches a cell that contains its position; a wire touches a cell
+ * that it crosses over a positive length, its faces and edges included.
+ * Sources outside the mesh give PETSC_FALSE.
+ *
+ * @param[in]  dm         DMPlex mesh.
+ * @param[in]  grid       Grid (local cell range).
+ * @param[in]  cells      Flag per local cell (cell - cellStart).
+ * @param[in]  src        Source record.
+ * @param[out] inCells    Same value on every rank.
+ *
+ * @return PetscErrorCode PETSC_SUCCESS on success,
+ *         or a PETSc error code otherwise.
+ */
+PetscErrorCode csemSourceInCells(const DM dm, const Grid *grid, const PetscBool cells[], const CsemSource *src, PetscBool *inCells);
+
+/**
+ * @brief Assembles the CSEM right-hand side matrix.
+ *
+ * Produces B with one column per transmitter, with Dirichlet boundary DOFs
+ * eliminated, ready for solveMaxwellSystem. Column t is constFactor times the
+ * sum over the records of transmitter t of
+ *   electric dipole:  <N_j, I L d> at the position,
+ *   magnetic dipole:  I A d . (curl N_j) at the position,
+ *   wire:             I int_segment N_j . d dl, by Gauss-Legendre quadrature
+ *                     of order + 1 points on each piece of the segment inside
+ *                     a cell (exact for the polynomial basis).
+ * A wire piece on a face or an edge shared by several cells is weighted by
+ * the inverse of the number of cells that hold it.
+ *
+ * @param[in]  sources      Transmitter set (one column of B per transmitter; the
+ *                          records of a transmitter are summed).
+ * @param[in]  dm           DMPlex mesh and H(curl) discretization.
+ * @param[in]  grid         Finite-element grid descriptor.
+ * @param[in]  constFactor  Scaling of B (iωμ in the frequency domain).
+ * @param[out] B            Assembled right-hand side matrix.
+ *
+ * @return PetscErrorCode PETSC_SUCCESS on success,
+ *         or a PETSc error code otherwise.
+ *
+ * @note A wire that leaves the mesh is an error.
  */
 PetscErrorCode assembleCsemRhs(const CsemSourceSet sources, const DM dm, const Grid *grid, const PetscScalar constFactor, Mat *B);
 

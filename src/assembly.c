@@ -73,10 +73,10 @@ static PetscErrorCode checkGradientKernel(PetscReal *M, PetscReal *G, PetscInt m
     PetscReal scale = normM * normG;
     PetscReal rel   = (scale > 0) ? worst / scale : worst;
     if (rel > 1e-10)
-      PetscCall(PetscPrintf(PETSC_COMM_SELF,
-                            "gradient kernel: cell %d  worst |K_e G_e| = %.3e at (%d %d)  "
-                            "||K_e|| = %.3e  ||G_e|| = %.3e  relative = %.3e\n",
-                            (int)w, (double)worst, (int)wi, (int)wj, (double)normM, (double)normG, (double)rel));
+      PetscCall(logWarning(PETSC_COMM_SELF,
+                           "gradient kernel: cell %d, worst |K_e G_e| = %.3e at (%d %d), "
+                           "||K_e|| = %.3e, ||G_e|| = %.3e, relative = %.3e",
+                           (int)w, (double)worst, (int)wi, (int)wj, (double)normM, (double)normG, (double)rel));
   }
   PetscFunctionReturn(PETSC_SUCCESS);
 }

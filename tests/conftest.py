@@ -2,8 +2,8 @@
 
   * tests/unit: C harnesses under tests/csrc/, compiled once against the
     production sources and run per order.
-  * tests/e2e, tests/mt, tests/im, tests/secondary: the built fm.csem / fm.mt /
-    im.csem binaries.
+  * tests/e2e, tests/mt, tests/im, tests/im_mt, tests/secondary: the built
+    fm.csem / fm.mt / im.csem / im.mt binaries.
   * tests/mms: the MMS verification program build/mms (`make mms`).
 
 Fixtures whose toolchain or binary is missing call ``pytest.skip``. A skipped
@@ -27,11 +27,6 @@ def pytest_runtest_makereport(item, call):
         reason = report.longrepr[2] if isinstance(report.longrepr, tuple) else report.longrepr
         report.outcome = "failed"
         report.longrepr = f"skipped test in CI: {reason}"
-
-
-@pytest.fixture(scope="session")
-def repo_root() -> Path:
-    return lib.REPO_ROOT
 
 
 @pytest.fixture(scope="session")

@@ -171,7 +171,7 @@ static PetscErrorCode printTimerLine(const char *label, PetscLogDouble t, PetscL
 
   percent = (total > 0.0) ? (100.0 * t / total) : 0.0;
 
-  PetscCall(PetscPrintf(PETSC_COMM_WORLD, "   %-24s = %02d:%02d:%06.3f  | %6.2f %% |\n", label, hours, minutes, seconds, percent));
+  PetscCall(PetscPrintf(PETSC_COMM_WORLD, "   %-*s = %02d:%02d:%06.3f  %6.2f %%\n", KEY_WIDTH, label, hours, minutes, seconds, percent));
 
   PetscFunctionReturn(PETSC_SUCCESS);
 }
@@ -364,6 +364,43 @@ PetscErrorCode logKvf(MPI_Comm comm, const char *key, const char *valfmt, ...) {
 }
 
 /**
+ * @brief Prints a subsection header inside a section of the run report.
+ */
+PetscErrorCode logSubsection(MPI_Comm comm, const char *title) {
+  PetscFunctionBeginUser;
+  PetscCall(PetscPrintf(comm, "   %s:\n", title));
+  PetscFunctionReturn(PETSC_SUCCESS);
+}
+
+/**
+ * @brief Prints a printf-formatted key-value line of a subsection.
+ */
+PetscErrorCode logSubKvf(MPI_Comm comm, const char *key, const char *valfmt, ...) {
+  PetscFunctionBeginUser;
+  char    buf[256];
+  va_list ap;
+  va_start(ap, valfmt);
+  vsnprintf(buf, sizeof(buf), valfmt, ap);
+  va_end(ap);
+  PetscCall(PetscPrintf(comm, "     %-*s = %s\n", KEY_WIDTH - 2, key, buf));
+  PetscFunctionReturn(PETSC_SUCCESS);
+}
+
+/**
+ * @brief Prints a warning line of the run report.
+ */
+PetscErrorCode logWarning(MPI_Comm comm, const char *fmt, ...) {
+  PetscFunctionBeginUser;
+  char    buf[512];
+  va_list ap;
+  va_start(ap, fmt);
+  vsnprintf(buf, sizeof(buf), fmt, ap);
+  va_end(ap);
+  PetscCall(PetscPrintf(comm, "   WARNING: %s\n", buf));
+  PetscFunctionReturn(PETSC_SUCCESS);
+}
+
+/**
  * @brief Prints the PETGEM banner followed by the "Run" section.
  *
  * The banner carries the project name, repository, developer and
@@ -487,7 +524,7 @@ PetscErrorCode printTimers(const char *const labels[], const PetscLogDouble time
 
   for (PetscInt i = 0; i < n; i++) total += times[i];
 
-  PetscCall(PetscPrintf(PETSC_COMM_WORLD, "\n Timers (hh:mm:ss.sss |   %% |):\n"));
+  PetscCall(PetscPrintf(PETSC_COMM_WORLD, "\n Timers (hh:mm:ss.sss, %% of total):\n"));
   for (PetscInt i = 0; i < n; i++) PetscCall(printTimerLine(labels[i], times[i], total));
   PetscCall(printTimerLine("Total", total, total));
 

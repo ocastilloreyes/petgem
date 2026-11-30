@@ -7,7 +7,6 @@
 -im_max_iter                 150
 -im_lbfgs_memory             2
 -im_lambda                   0.1
--im_diag_weight              0.0
 -im_gtol                     1.0e-5
 -im_rms_tol                  1.05
 -im_snapshot_interval        1

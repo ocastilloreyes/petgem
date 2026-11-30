@@ -98,7 +98,7 @@ jobs:
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           make -j2 EXTRA_CFLAGS=-Werror all mms
       - name: Pack the binaries
-        run: tar -cf binaries.tar build/fm.csem build/im.csem build/fm.mt build/fm.tdcsem build/petgem build/mms
+        run: tar -cf binaries.tar build/fm.csem build/im.csem build/fm.mt build/im.mt build/fm.tdcsem build/petgem build/mms
       - uses: actions/upload-artifact@v4
         with:
           name: binaries
@@ -121,6 +121,7 @@ jobs:
           - { suite: mms, timeout: 20 }
           - { suite: mt, timeout: 20 }
           - { suite: im, timeout: 30 }
+          - { suite: im_mt, timeout: 30 }
           - { suite: tdcsem, timeout: 45 }
           - { suite: secondary, timeout: 30 }
     name: test (${{ matrix.suite }})

@@ -827,9 +827,10 @@ static PetscErrorCode femInterpolate(PetscInt order, const PetscReal *vertexCoor
              "femInterpolate: order %" PetscInt_FMT " exceeds work-array cap (raise FEM_MAX_ND_DOF)", order);
 
   PetscInt     numNodes = 0, nodeOf[FEM_MAX_ND_DOF];
-  PetscReal    nodes[FEM_MAX_ND_DOF * NUM_DIMENSIONS], tangents[FEM_MAX_ND_DOF * NUM_DIMENSIONS];
+  PetscReal    tangents[FEM_MAX_ND_DOF * NUM_DIMENSIONS];
   PetscReal   *points, *O, *Oinv;
   PetscScalar *values, *native;
+  PetscReal    nodes[FEM_MAX_ND_DOF * NUM_DIMENSIONS] = {0};
 
   /* Distinct DOF nodes; nodeOf[m] is the node of DOF m */
   for (PetscInt m = 0; m < dof; m++) {

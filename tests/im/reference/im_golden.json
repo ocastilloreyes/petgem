@@ -1,7 +1,11 @@
 {
   "max_iter": 2,
-  "rms_history": [16.750628016722164, 15.847341611986968, 5.3215206667957515],
-  "log_perturbation_norm": 15.100634662488732,
+  "rms_history": [
+    16.750628016716334,
+    15.84454095395098,
+    5.341526684408685
+  ],
+  "log_perturbation_norm": 15.026026460793261,
   "convergence_reason": "DIVERGED_MAXITS",
   "num_iterations": 2,
   "num_objgrad_evaluations": 3

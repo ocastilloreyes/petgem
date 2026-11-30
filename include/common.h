@@ -190,6 +190,61 @@ PetscErrorCode logKvReal(MPI_Comm comm, const char *key, PetscReal val);
  * @return PetscErrorCode PETSC_SUCCESS on success,
  *         or a PETSc error code otherwise.
  */
-PetscErrorCode logKvf(MPI_Comm comm, const char *key, const char *valfmt, ...);
+PetscErrorCode logKvf(MPI_Comm comm, const char *key, const char *valfmt, ...) PETSC_ATTRIBUTE_FORMAT(3, 4);
+
+/**
+ * @brief Prints a subsection header inside a section of the run report.
+ *
+ * Emits:
+ *
+ *     "   <title>:\n"
+ *
+ * Only rank 0 of the communicator produces output.
+ *
+ * @param[in] comm   Communicator to print on (rank 0 emits).
+ * @param[in] title  Subsection title.
+ *
+ * @return PetscErrorCode PETSC_SUCCESS on success,
+ *         or a PETSc error code otherwise.
+ */
+PetscErrorCode logSubsection(MPI_Comm comm, const char *title);
+
+/**
+ * @brief Prints a printf-formatted key-value line of a subsection.
+ *
+ * Emits:
+ *
+ *     "     %-22s = <value>\n"
+ *
+ * The "=" aligns with logKvStr(). Only rank 0 of the communicator produces
+ * output.
+ *
+ * @param[in] comm    Communicator to print on (rank 0 emits).
+ * @param[in] key     Left-hand label (padded to 22 columns).
+ * @param[in] valfmt  printf-style format string for the value.
+ * @param[in] ...     Arguments consumed by valfmt.
+ *
+ * @return PetscErrorCode PETSC_SUCCESS on success,
+ *         or a PETSc error code otherwise.
+ */
+PetscErrorCode logSubKvf(MPI_Comm comm, const char *key, const char *valfmt, ...) PETSC_ATTRIBUTE_FORMAT(3, 4);
+
+/**
+ * @brief Prints a warning line of the run report.
+ *
+ * Emits:
+ *
+ *     "   WARNING: <message>\n"
+ *
+ * On PETSC_COMM_SELF every calling rank prints.
+ *
+ * @param[in] comm  Communicator to print on (rank 0 emits).
+ * @param[in] fmt   printf-style format string of the message.
+ * @param[in] ...   Arguments consumed by fmt.
+ *
+ * @return PetscErrorCode PETSC_SUCCESS on success,
+ *         or a PETSc error code otherwise.
+ */
+PetscErrorCode logWarning(MPI_Comm comm, const char *fmt, ...) PETSC_ATTRIBUTE_FORMAT(2, 3);
 
 #endif /* COMMON_H */

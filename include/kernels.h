@@ -5,7 +5,7 @@
  *
  * Description:
  * Public entry points for the PETGEM kernels (runCsemForward, runCsemInverse, runMtForward,
- * runTdcsemForward).
+ * runMtInverse, runTdcsemForward).
  */
 
 /*
@@ -58,6 +58,19 @@ int runCsemInverse(int argc, char **argv);
  * @return int the PetscErrorCode (cast to int) as the process exit status.
  */
 int runMtForward(int argc, char **argv);
+
+/**
+ * @brief Runs the MT inversion kernel (im.mt).
+ *
+ * Owns the complete PETSc lifecycle: calls PetscInitialize at entry and
+ * PetscFinalize at exit.
+ *
+ * @param[in] argc  Argument count from main().
+ * @param[in] argv  Argument vector from main().
+ *
+ * @return int the PetscErrorCode (cast to int) as the process exit status.
+ */
+int runMtInverse(int argc, char **argv);
 
 /**
  * @brief Runs the time-domain CSEM forward-modeling kernel (fm.tdcsem).
