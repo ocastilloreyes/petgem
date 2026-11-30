@@ -1,0 +1,6 @@
+# Block stage: data computed on the true mesh (block faces), inverted on the
+# inversion mesh. Standard errors 2.5 % sqrt(|Zxy Zyx|); stops on RMS = 1.05.
+-input_filename              outputs/input_im_block.h5
+-output_dir                  outputs/block/
+-im_mt_error_floor_z         0.025
+-im_rms_tol                  1.05
