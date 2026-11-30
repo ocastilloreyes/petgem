@@ -16,9 +16,12 @@ Inputs
 starting model:
 
 ``-im_source_filename``
-   One row per (frequency, dipole) pair, 8 fields each:
-   ``freq x y z current length dip azimuth``. Row ``k`` matches row ``k`` of
-   the observed data.
+   One row per (frequency, record), 8 fields each:
+   ``freq x y z current length dip azimuth``, with the optional
+   ``transmitter`` and ``type`` columns of :doc:`formats`. The rows of one
+   frequency and transmitter form one entry (one right-hand side); entry
+   ``k``, in order of first appearance, matches row ``k`` of the observed
+   data. A transmitter repeated at several frequencies keeps its records.
 
 ``-observed_filename``
    One or more observed-data HDF5 files, each ``file`` or ``component:file``,
@@ -38,8 +41,8 @@ starting model:
    of the inversion mesh.
 
 Materials with a non-zero ``fixed`` column in ``sigmas.txt`` (for example,
-air) are held fixed: their cells are neither updated nor smoothed. Their ids
-are stored in the bundle. The ``sigmas.txt`` values of all materials form the
+air) are held fixed: their cells are neither updated nor smoothed (see
+:doc:`method`). Their ids are stored in the bundle. The ``sigmas.txt`` values of all materials form the
 starting model.
 
 Kernel options
@@ -81,9 +84,6 @@ command line.
    * - ``-im_rms_stall_window``
      - 3
      - Iterations used by ``-im_rms_rtol``.
-   * - ``-im_diag_weight``
-     - 0 (off)
-     - Self-weight of the neighbor smoother applied to the gradient.
    * - ``-im_fixed_materials``
      - from bundle
      - Comma-separated material ids to hold fixed. Overrides the bundle.
@@ -133,7 +133,6 @@ Parameter file
    -im_max_iter                150
    -im_lbfgs_memory            2
    -im_lambda                  0.1
-   -im_diag_weight             0.0
    -im_gtol                    1.0e-5
    -im_rms_tol                 1.05
    -im_snapshot_interval       1
@@ -179,9 +178,12 @@ fixed along a smooth direction :math:`\delta m` and compares, for each step
    \quad\text{with}\quad \nabla\Phi_d \cdot \delta m,
 
 where :math:`\Phi_d` is the data misfit and the right-hand side comes from
-the adjoint solve. The model smoothing is not applied. The relative
-difference should fall as :math:`\varepsilon^2` until round-off. The table
-is printed in the run log and written to
+the adjoint solve. The model smoothing is not applied. A second table,
+"Objective gradient check", compares the gradient that L-BFGS receives with
+central differences of the objective :math:`\Phi(x)` along the same
+direction, at :math:`x = \delta m/2`; it includes the model smoother and the
+regularization. In both tables the relative difference should fall as
+:math:`\varepsilon^2` until round-off. The tables are printed in the run log and written to
 ``<output_dir>/<output_filename>.h5`` (see :doc:`formats`); no inversion is
 run.
 

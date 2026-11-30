@@ -4,9 +4,9 @@ Time-domain CSEM modeling
 
 ``fm.tdcsem`` computes the 3D transient CSEM response of a conductivity model:
 the electric field :math:`E(t)` and :math:`\partial B/\partial t` at the
-receivers, for one or more electric dipoles driven by a common source waveform.
-It uses the same discretization, boundary condition and dipole source as
-``fm.csem``. The field is advanced in time with the second-order backward
+receivers, for one or more transmitters (electric dipoles, magnetic dipoles
+and wires) driven by a common source waveform. It uses the same
+discretization, boundary condition and sources as ``fm.csem``. The field is advanced in time with the second-order backward
 differentiation scheme (BDF2) or backward Euler, and the time step is
 increased by step doubling (see :doc:`method`).
 
@@ -32,6 +32,12 @@ Besides the mesh, ``sigmas.txt`` and the receiver table,
 
      # x y z current length dip azimuth
      0.0 0.0 -1.0 1.0 1.0 0.0 0.0
+
+  An optional column ``transmitter`` (1-based, on every row) sums the
+  records of a transmitter into one right-hand side, and an optional last
+  word ``electric``, ``magnetic`` or ``wire`` sets the kind of each record, as
+  in ``fm.csem`` (see :doc:`fd_modeling` and :doc:`formats`). A closed loop
+  or a magnetic dipole has no DC field, so a step-off starts from zero.
 
 - ``-tdcsem_waveform_filename`` - the source waveform, two columns ``t s(t)``:
   the time (s) and the current divided by the transmitter current. Times must

@@ -5,8 +5,9 @@ Solver options
 The kernels solve a complex-symmetric system (see :doc:`method`) with PETSc,
 so any ``KSP``/``PC`` option can go in the parameter file or on the command
 line. ``fm.csem`` and ``fm.mt`` solve all their right-hand sides in one call
-(transmitters, or the two MT polarizations). ``im.csem`` reuses one solver for
-the forward and adjoint solves of each frequency. ``fm.tdcsem`` sets up one
+(transmitters, or the two MT polarizations). ``im.csem`` and ``im.mt`` reuse
+one solver for the forward and adjoint solves of each frequency; ``im.mt``
+solves the two polarizations in one call. ``fm.tdcsem`` sets up one
 solver per time step size and reuses it for every step of that size.
 
 BDDC (iterative)
@@ -23,7 +24,7 @@ BDDC:
    -pc_bddc_coarse_pc_type lu
 
 ``im.csem`` adds ``-ksp_rtol 1.0e-10``, because the adjoint solution enters the
-gradient. ``fm.tdcsem`` with BDDC also needs ``-ksp_rtol 1.0e-10``: with
+gradient; ``im.mt`` with BDDC needs the same tolerance. ``fm.tdcsem`` with BDDC also needs ``-ksp_rtol 1.0e-10``: with
 ``1e-8`` the solver error accumulates over the time steps.
 
 When the operator is ``MATIS`` (``-dm_mat_type is``), **PETGEM** sets the
@@ -34,8 +35,8 @@ any other matrix type this step is skipped, so ``-pc_type bddc`` needs
 
 Direct solve (MUMPS)
 --------------------
-The ``fm.mt`` and ``fm.tdcsem`` parameter files use a direct solve, and any
-kernel accepts the same block:
+The ``fm.mt``, ``im.mt`` and ``fm.tdcsem`` parameter files use a direct
+solve, and any kernel accepts the same block:
 
 .. code-block::
 
@@ -58,7 +59,7 @@ switched on the command line or with a second options file:
        -options_file configs/solver_mumps.txt
 
 The inversion examples ship both blocks as ``configs/solver_bddc.txt`` and
-``configs/solver_mumps.txt``. ``im.csem`` uses ``MATIS`` when no
+``configs/solver_mumps.txt``. ``im.csem`` and ``im.mt`` use ``MATIS`` when no
 ``-dm_mat_type`` is given.
 
 A direct solve does not depend on the number of ranks, which is why the test

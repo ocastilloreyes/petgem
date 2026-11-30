@@ -4,7 +4,8 @@ Data formats
 
 This page documents the files **PETGEM** reads and writes: the text and HDF5
 inputs consumed by ``utils/preprocess.py``, the input bundle it produces, and
-the files written by ``fm.csem``, ``fm.tdcsem``, ``fm.mt`` and ``im.csem``.
+the files written by ``fm.csem``, ``fm.tdcsem``, ``fm.mt``, ``im.csem`` and
+``im.mt``.
 The HDF5 files use PETSc's viewer layout; the Python readers in
 :doc:`python_api` return NumPy arrays.
 
@@ -48,18 +49,63 @@ also accepted and converted to the same representation on read:
    1750.0 1750.0 -975.0 1. 1. 0. 0.
 
 Fields are: frequency (Hz), position ``x y z`` (m), ``current`` (A), ``length``
-(m), ``dip_angle`` and ``azimuth_angle`` (degrees).
+(m), ``dip_angle`` and ``azimuth_angle`` (degrees). Two optional columns follow,
+on every row or on none:
 
-Frequency-domain forward modeling (``-source_filename``) uses a single frequency shared by all
-transmitters; inverse modeling (``-im_source_filename``) carries one row per
-``(frequency, dipole)`` pair.
-
-Time-domain modeling (``-mode fm.tdcsem``) takes 7 fields per row, without the
-frequency:
+- ``transmitter`` - 1-based id. The records of a transmitter are summed into
+  one right-hand side (a grounded wire or a loop given as segments) and must
+  carry the same current. Without it every row is a transmitter.
+- ``type`` - a word: ``electric`` (``e``, default), ``magnetic`` (``m``) or
+  ``wire`` (``w``). Without ``transmitter`` each typed row is its own
+  transmitter.
 
 .. code-block::
 
-   x_pos y_pos z_pos current length dip_angle azimuth_angle
+   # freq x y z current length dip azimuth transmitter type
+   1.0  -50 0 0  1  100  0  0   1  wire
+   1.0   50 0 0  1  100  0  0   1  wire
+   1.0    0 0 30 1  314  90 0   2  magnetic
+
+.. list-table::
+   :header-rows: 1
+   :widths: 14 86
+
+   * - Type
+     - Right-hand side of the record
+   * - ``electric``
+     - Point dipole of moment :math:`I L \mathbf{d}` at ``x y z``:
+       :math:`\langle N_j, I L \mathbf{d} \rangle`. Exact for a wire segment
+       lying on a mesh edge at order 1.
+   * - ``magnetic``
+     - Point magnetic dipole of moment :math:`I A \mathbf{d}` at ``x y z``,
+       with ``length`` the effective area :math:`A` (m², turns included):
+       :math:`I A\, \mathbf{d} \cdot (\nabla \times N_j)`. A loop that lies
+       in one cell gives the same right-hand side (Stokes). Small loops,
+       tTEM and airborne transmitters.
+   * - ``wire``
+     - Straight segment of length ``length`` along :math:`\mathbf{d}`,
+       centered at ``x y z``, carrying :math:`I` along :math:`\mathbf{d}`:
+       :math:`I \int N_j \cdot \mathbf{d}\, dl`, integrated exactly on each
+       piece of the segment inside a cell. The wire need not follow the mesh;
+       it must stay inside it.
+
+:math:`\mathbf{d} = (\cos a \cos \delta, \sin a \cos \delta, \sin
+\delta)` with azimuth :math:`a` and dip :math:`\delta`.
+``petgem.wireSourceRows(vertices, current, freq, transmitter, closed)`` turns a
+polyline into ``wire`` rows.
+
+Frequency-domain forward modeling (``-source_filename``) uses a single frequency shared by all
+transmitters; inverse modeling (``-im_source_filename``) carries one row per
+``(frequency, record)``: the rows of one frequency and transmitter form one
+entry, and entry ``k`` (in order of first appearance) matches row ``k`` of the
+observed data.
+
+Time-domain modeling (``-mode fm.tdcsem``) takes 7 fields per row, without the
+frequency, followed by the optional ``transmitter`` and ``type`` columns:
+
+.. code-block::
+
+   x_pos y_pos z_pos current length dip_angle azimuth_angle [transmitter] [type]
    ...
 
 Source waveform (``-tdcsem_waveform_filename``, time-domain only)
@@ -76,7 +122,8 @@ Two columns, time (s) and the current normalized by the transmitter current;
 
 MT frequency (``-mt_frequency_filename``, MT only)
 --------------------------------------------------
-One frequency (Hz); ``#`` comments are allowed.
+The frequencies (Hz): one for ``fm.mt``, one or more for ``im.mt``; ``#``
+comments are allowed.
 
 .. code-block::
 
@@ -98,7 +145,9 @@ Observed data (``-observed_filename``, inverse only)
 The inversion target, in HDF5. Each entry of ``-observed_filename`` is ``file``
 or ``component:file``, the component being one of ``Ex``, ``Ey``, ``Ez``,
 ``Hx``, ``Hy``, ``Hz``, ``Zxx``, ``Zxy``, ``Zyx``, ``Zyy``
-(:math:`Z_{ij} = E_i/H_j`). NaN marks a missing datum.
+(:math:`Z_{ij} = E_i/H_j`) for ``im.csem``, and one of ``Zxx``, ``Zxy``,
+``Zyx``, ``Zyy``, ``Tzx``, ``Tzy`` (the MT impedance and tipper) for
+``im.mt``. NaN marks a missing datum.
 
 - ``/<component>`` - complex ``[N_freq, N_recv]`` dataset (``complex128``,
   stored as an ``{r, i}`` compound), one per component. Row order matches the
@@ -106,10 +155,16 @@ or ``component:file``, the component being one of ``Ex``, ``Ey``, ``Ez``,
   present are read unless the entry names one. Real-valued datasets are
   rejected.
 - ``/frequencies`` - the frequency of each row (Hz). Required. Preprocessing
-  checks it row by row against the inverse sources.
-- optional root attribute ``error_level`` - the relative noise level.
+  checks it row by row against the inverse sources (``im.csem``) or the MT
+  frequencies (``im.mt``).
+- optional root attribute ``error_level`` - the relative noise level
+  (``im.csem``).
+- optional ``/<component>_error`` - real ``[N_freq, N_recv]`` standard errors
+  of ``/<component>`` (``im.mt``; see :doc:`mt_inverse_modeling`).
 
-``utils/make_observed.py`` writes this file from ``fm.csem`` responses.
+``utils/make_observed.py`` writes this file from ``fm.csem`` responses, and
+``utils/make_observed_mt.py`` from ``fm.mt`` responses, one per frequency,
+with the ``/<component>_error`` standard errors of the ``im.mt`` floors.
 ``utils/convert_observed.py`` writes it from text files, one per component,
 with one row per frequency:
 
@@ -188,17 +243,25 @@ MT runs ``/mt``, and time-domain runs ``/sources`` and ``/tdcsem``.
      - fm, im, td
      - Transmitters, as separate Vecs: ``freq``, ``position`` (flattened),
        ``current``, ``length``, ``dipAngle``, ``azimuthAngle`` - one entry each
-       per transmitter. ``freq`` is 0 in time-domain bundles
+       per record. ``freq`` is 0 in time-domain bundles. The optional
+       ``transmitter`` Vec holds the 0-based transmitter of each record: the
+       records of a transmitter are summed into one right-hand side and one
+       ``/sources/src{k}`` output group (im.csem: one entry per frequency and
+       transmitter). The optional ``type`` Vec holds 0 (electric dipole),
+       1 (magnetic dipole) or 2 (wire); without it every record is an
+       electric dipole
    * - ``/observed/<component>``
      - inverse
      - Observed data, one dataset per component; the ``@error_level``
        attribute of ``/observed`` holds the relative noise level
+       (``im.csem``), ``/observed/<component>_error`` the standard errors
+       (``im.mt``)
    * - ``/im_meta/fixed_materials``
      - inverse
      - 0-based material ids held fixed (int32)
    * - ``/mt/freq``
      - mt
-     - Frequency (length-1 Vec)
+     - Frequencies (Vec; length 1 for ``fm.mt``)
    * - ``/tdcsem/time``, ``/tdcsem/waveform``
      - td
      - Waveform sample times (s) and normalized current
@@ -229,7 +292,7 @@ provenance attributes on the root group:
    * - ``petgem_version``
      - Version of the code that produced the file
    * - ``simulation_type``
-     - ``fm.csem``, ``fm.tdcsem``, ``fm.mt`` or ``im.csem`` - which kernel wrote it
+     - ``fm.csem``, ``fm.tdcsem``, ``fm.mt``, ``im.csem`` or ``im.mt`` - which kernel wrote it
    * - ``input_filename``
      - Path of the input bundle (which carries the mesh, model, and geometry)
    * - ``order``
@@ -249,7 +312,9 @@ Frequency-domain CSEM responses (``fm.csem``)
 Layout::
 
     /                              root attrs (shared provenance block above)
-    /sources/src1/                 per-source attrs
+    /sources/src1/                 per-source attrs: source_type ("electric dipole",
+                                   "magnetic dipole", "wire" or "mixed"), current;
+                                   grouped records: num_records, summed length
     /sources/src1/fields/Ex        complex PETSc Vec, length N_recv
     /sources/src1/fields/Ey
     /sources/src1/fields/Ez
@@ -325,8 +390,8 @@ Additional root attributes: ``frequency``, ``num_receivers``.
 The phase follows the :math:`e^{-i\omega t}` convention with :math:`z` up (a
 half-space gives ``phi_xy = 135``, ``phi_yx = -45``); see :doc:`method`.
 
-Inversion results (``im.csem``)
-*******************************
+Inversion results (``im.csem``, ``im.mt``)
+******************************************
 Layout::
 
     /                              root attrs (shared provenance block above)
@@ -336,13 +401,15 @@ Layout::
     /grad_norm_history             gradient norm, one entry per accepted iteration
     /predicted_<component>         each fitted component of the recovered model, (num_frequencies, num_receivers)
 
-Additional root attributes: ``num_frequencies``, ``lambda``, ``error_level``,
+Additional root attributes: ``num_frequencies``, ``lambda``, ``error_level``
+(``im.csem``) or ``error_floor_z`` and ``error_floor_t`` (``im.mt``),
 ``num_iterations``, ``num_objgrad_evaluations``, ``convergence_reason``,
 ``data_components``, ``rms_predicted``.
 
 ``/predicted_<component>`` comes from one extra forward solve per frequency on
 the recovered model, after the optimization. Rows follow the order of the
-sources, columns the order of the receivers, as in ``/observed/<component>``.
+sources (``im.csem``) or of the frequencies (``im.mt``), columns the order of
+the receivers, as in ``/observed/<component>``.
 ``rms_predicted`` is the RMS of all of them against the observed data.
 
 ``num_iterations`` counts accepted L-BFGS steps. ``num_objgrad_evaluations``
@@ -357,9 +424,11 @@ model parameters; the run log prints it as ``|g|``, next to the ratio
 With ``-im_gradient_check`` the file holds only the check, one entry per
 step, and the root attribute ``data_components``::
 
-    /gradient_check_eps            step sizes in log(rho)
-    /gradient_check_fd             central difference of the data misfit
-    /gradient_check_adjoint        adjoint directional derivative
+    /gradient_check_eps                 step sizes
+    /gradient_check_fd                  central difference of the data misfit in log(rho)
+    /gradient_check_adjoint             adjoint directional derivative
+    /gradient_check_objective_fd        central difference of the objective in x
+    /gradient_check_objective_gradient  directional derivative of the L-BFGS gradient
 
 With ``-im_snapshot_interval N`` the kernel also writes the model every N
 accepted steps, and the last accepted step, to ``snapshots/`` under the output

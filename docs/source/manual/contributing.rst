@@ -43,22 +43,31 @@ layer or on lower ones:
        ``receiver_interp``
    * - 4
      - Physics
-     - ``csem`` (transmitters, PEC grid, dipole right-hand side, receiver
-       fields), ``csem_layered`` (dipole in a layered medium), ``csem_primary``
+     - ``csem`` (transmitters, PEC grid, receiver fields), ``csem_source``
+       (source records and the right-hand side of electric dipoles, magnetic
+       dipoles and wires), ``csem_layered`` (dipole and wire in a layered
+       medium), ``csem_primary``
        (field formulation, background model, primary field), ``tdcsem`` (time
        stepping, discrete charge, receiver time series), ``mt`` (1D boundary
-       field, boundary right-hand side, impedance and tipper)
+       field, boundary right-hand side, MT responses), ``mt_transfer``
+       (impedance and tipper of the receiver fields, their derivatives and
+       standard errors)
    * - 5
      - Inversion
-     - ``inversion``, ``inversion_io``, ``inversion_smoother``, ``lbfgs``
+     - ``inversion`` (problem-independent core: forward and adjoint solves,
+       gradient, L-BFGS driver), ``inversion_io``, ``inversion_smoother``,
+       ``lbfgs``, and the problems ``inversion_csem`` and ``inversion_mt``
+       (right-hand-side provider and data functional)
    * - 6
      - Application
      - ``runtime`` (PETSc start-up, timed phases, Extrae events, common report
-       sections), the kernels ``fm_csem``, ``fm_mt``, ``im_csem``, ``fm_tdcsem``, the
-       dispatcher ``petgem`` and the ``*_main`` entry points
+       sections), the kernels ``fm_csem``, ``fm_mt``, ``im_csem``, ``im_mt``,
+       ``fm_tdcsem``, the dispatcher ``petgem`` and the ``*_main`` entry points
 
-``csem`` (and ``csem_layered``, ``csem_primary``, ``tdcsem``) and ``mt`` are
-independent of each other. ``tests/unit/test_layers.py``
+``csem`` (and ``csem_source``, ``csem_layered``, ``csem_primary``, ``tdcsem``) and ``mt`` (and
+``mt_transfer``) are independent of each other. The ``inversion`` core reaches
+the physics only through the callbacks of ``InversionProblem``
+(``include/inversion.h``). ``tests/unit/test_layers.py``
 checks these rules on every ``#include``, and fails when a new module has not
 been placed in a layer.
 
@@ -75,9 +84,10 @@ Generic input and output lives in ``io.c``; the physics-specific part lives in
   output directory and stem, polynomial order). It is parsed by
   ``readPetgemParams()``. ``fm.csem`` and ``fm.mt`` use it directly (``fm.mt``
   adds ``MtParams``, parsed by ``readMtParams()``; ``fm.tdcsem`` adds the
-  ``-tdcsem_*`` options); ``im.csem`` embeds one as
-  ``ImParams.common`` and extends it with the inversion-only controls, which
-  ``readImParams()`` parses.
+  ``-tdcsem_*`` options); ``im.csem`` and ``im.mt`` embed one as
+  ``ImParams.common`` and extend it with the inversion-only controls, which
+  ``readImParams()`` parses (``im.mt`` adds ``ImMtParams``, parsed by
+  ``readImMtParams()``).
 - Every inversion option is ``-im_*``.
 - Every kernel composes output paths with ``buildOutputPath()`` and writes the
   same root provenance block with ``writeRunProvenance()`` (see :doc:`formats`).
@@ -95,13 +105,14 @@ Code conventions
   (``assembleCsemRhs``, ``MtParams``, ``createCellScalarDm``); PETSc names keep
   PETSc's spelling.
 - Parameter structs are named ``params`` (``PetgemParams``), ``imParams``
-  (``ImParams``) and ``mtParams`` (``MtParams``).
+  (``ImParams``), ``mtParams`` (``MtParams``) and ``imMtParams``
+  (``ImMtParams``).
 - Use American spelling in code, comments and documentation.
 - Each kernel file (``fm_csem.c``, ``fm_mt.c``, ``fm_tdcsem.c``,
-  ``im_csem.c``) holds only its ``static`` help text and its entry point
-  ``run<Method><Mode>`` (``runCsemForward``, ``runMtForward``,
-  ``runTdcsemForward``, ``runCsemInverse``); the rest lives in the module of
-  its layer.
+  ``im_csem.c``, ``im_mt.c``) holds only its ``static`` help text and its
+  entry point ``run<Method><Mode>`` (``runCsemForward``, ``runMtForward``,
+  ``runTdcsemForward``, ``runCsemInverse``, ``runMtInverse``); the rest lives
+  in the module of its layer.
 - A source file is laid out top to bottom as: file-header comment block
   (``Filename``, ``Author``, ``Date``, ``Description``), C and PETSc
   ``#include <...>``, PETGEM ``#include "..."``, ``#define``, ``static``
