@@ -1,0 +1,17 @@
+# im.mt options shared by both stages; the bundle, the output directory, the
+# impedance error floor and the RMS target are in configs/params_im_<stage>.txt.
+-output_filename             responses_im_p2
+-mt_1d_equation              h
+
+# Data: full impedance tensor; the impedance floor is in params_im_<stage>.txt.
+# Air and Earth are fixed in the bundle; only the Core volume is inverted.
+-im_mt_components            Zxx,Zxy,Zyx,Zyy
+-im_mt_error_floor_t         0.03
+
+# L-BFGS and regularization
+-im_max_iter                 100
+-im_lbfgs_memory             5
+-im_lambda                   0.01
+-im_gtol                     1.0e-5
+-im_rms_rtol                 1.0e-4
+-im_snapshot_interval        10
