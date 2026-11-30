@@ -148,20 +148,20 @@ From `reference/reference_metrics.json` (112 MPI tasks, BDDC):
 |-------------------------------|-------------------------------------|
 | RMS of the true model         | 0.994                               |
 | initial RMS                   | 11.058                              |
-| **final RMS**                 | **1.0498**                          |
-| termination                   | `CONVERGED_RMSTOL`, 91 L-BFGS steps |
+| **final RMS**                 | **1.0496**                          |
+| termination                   | `CONVERGED_RMSTOL`, 93 L-BFGS steps |
 | background resistivity        | 100 Ω·m                             |
-| minimum recovered resistivity | 11.00 Ω·m (true 10)                 |
+| minimum recovered resistivity | 9.74 Ω·m (true 10)                  |
 | conductor lateral offset      | 3.1 m                               |
-| conductor vertical offset     | +36.6 m (shallower than true)       |
-| conductor volume (ρ < 30 Ω·m) | 3.71 × 10⁶ m³ (true 8.0 × 10⁶)      |
+| conductor vertical offset     | +34.2 m (shallower than true)       |
+| conductor volume (ρ < 30 Ω·m) | 4.13 × 10⁶ m³ (true 8.0 × 10⁶)      |
 
 `analyze_inversion.py` reports **PASS** when the run is within the tolerances
 of the JSON file. The L-BFGS path depends on the domain decomposition, so
 compare at 112 tasks.
 
-The 99 objective-gradient evaluations are the initial one, the 91 accepted
-steps and 7 rejected line-search trials. `/rms_history` in `responses_im_p2.h5` has
+The 103 objective-gradient evaluations are the initial one, the 93 accepted
+steps and 9 rejected line-search trials. `/rms_history` in `responses_im_p2.h5` has
 one entry per evaluation, so it is not monotone. The file stores both counts
 (`num_iterations`, `num_objgrad_evaluations`).
 

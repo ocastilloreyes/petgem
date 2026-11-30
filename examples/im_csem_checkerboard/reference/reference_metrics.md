@@ -11,7 +11,7 @@ therefore means the recovered body sits shallower than the truth.
 
 Produced on the current `geometry/mesh.geo` (57276 cells, 355502 DOFs at order
 2) with the PCBDDC iterative solver (`configs/solver_bddc.txt`) on **112 MPI
-tasks** (one node), in 00:45:32.
+tasks** (one node), in 00:39:45.
 
 The domain decomposition is part of the configuration: the L-BFGS path follows
 the preconditioned solves, so reproduce these metrics at 112 tasks.
@@ -29,7 +29,7 @@ A checkerboard of four 200 m cubes at the same depth in a uniform halfspace.
 | burial depth | 100 m (top at z = −100 m, bottom at z = −300 m) |
 | gap between adjacent bodies | 100 m |
 
-| body | polarity | resistivity | centre (x, y, z) | footprint |
+| body | polarity | resistivity | center (x, y, z) | footprint |
 |---|---|---|---|---|
 | C1 | conductor | 10 Ω·m | (+150, −150, −200) m | x ∈ [50, 250], y ∈ [−250, −50] |
 | C2 | conductor | 10 Ω·m | (−150, +150, −200) m | x ∈ [−250, −50], y ∈ [50, 250] |
@@ -96,16 +96,16 @@ Table 2 of the paper, as set in `configs/params_im.txt`:
 | quantity | value |
 |---|---|
 | initial RMS | 6.1086 |
-| final RMS | 1.0494 |
-| iterations | 90 accepted L-BFGS steps (96 objective-gradient evaluations) |
+| final RMS | 1.0483 |
+| iterations | 79 accepted L-BFGS steps (84 objective-gradient evaluations) |
 | termination | `CONVERGED_RMSTOL` (reached the RMS = 1.05 target) |
-| wall time | 00:45:32 on 112 MPI tasks (30.4 s per step) |
+| wall time | 00:39:45 on 112 MPI tasks (30.2 s per step) |
 
 Each evaluation issues `2 x n_freq` = 14 linear solves (forward and adjoint
-share the KSP), so the run performed 1344 solves at 2.03 s each.
+share the KSP), so the run performed 1176 solves at 2.03 s each.
 
 **The step count is not reproducible to the unit.** Two runs from the same
-bundle on 112 tasks took 91 and 90 steps.
+bundle on 112 tasks can differ by one step.
 
 `num_iterations` (accepted L-BFGS steps) and `num_objgrad_evaluations` (length
 of `/rms_history`) are two different counters, and conflating them is the
@@ -119,10 +119,10 @@ recovered model holds air at 1e8 and BG at 100.0000 exactly.
 
 | body | true ρ | peak ρ | mean ρ | contrast | centroid | lat. offset | vert. offset | volume | in box |
 |---|---|---|---|---|---|---|---|---|---|
-| C1 | 10 Ω·m | 7.25 | 32.1 | 49 % | (137, −158, −148) | 15.2 m | +51.7 m | 3.12 × 10⁶ m³ | 91 % |
-| C2 | 10 Ω·m | 7.01 | 29.5 | 53 % | (−151, 173, −160) | 22.8 m | +40.3 m | 4.13 × 10⁶ m³ | 84 % |
-| R1 | 1000 Ω·m | 291.1 | 167.7 | 22 % | (164, 164, −147) | 20.0 m | +53.0 m | 4.67 × 10⁵ m³ | 100 % |
-| R2 | 1000 Ω·m | 335.2 | 164.4 | 22 % | (−136, −151, −135) | 14.2 m | +65.1 m | 6.33 × 10⁵ m³ | 100 % |
+| C1 | 10 Ω·m | 7.10 | 31.6 | 50 % | (137, −163, −151) | 18.9 m | +49.2 m | 3.32 × 10⁶ m³ | 87 % |
+| C2 | 10 Ω·m | 6.58 | 28.9 | 54 % | (−151, 177, −162) | 27.1 m | +38.2 m | 4.26 × 10⁶ m³ | 83 % |
+| R1 | 1000 Ω·m | 300.8 | 167.2 | 22 % | (164, 181, −153) | 33.4 m | +47.4 m | 5.41 × 10⁵ m³ | 98 % |
+| R2 | 1000 Ω·m | 338.2 | 163.8 | 21 % | (−136, −157, −139) | 15.6 m | +61.4 m | 7.09 × 10⁵ m³ | 100 % |
 
 Definitions, as the analyzer computes them. **"Peak"** is the extremum of cell
 resistivity inside the body's quadrant - the minimum for a conductor, the
@@ -139,14 +139,14 @@ volume falling inside the true cube.
 
 Of the 6330 cells inside the four true boxes, **zero** have the wrong sign - no
 resistive cell in a conductor, no conductive cell in a resistor. Outside the
-boxes, only 76 conductive and no resistive cells are anomalous, and all of them
-lie 104-146 m from their own body centre; a cube corner is at 173 m, so that is
+boxes, only 88 conductive cells and 1 resistive cell are anomalous, and all of them
+lie 104-148 m from their own body center; a cube corner is at 173 m, so that is
 the smearing halo, not an artifact elsewhere in the model.
 
 ### Amplitude: the expected asymmetry
 
-The conductors recover 49-53 % of their true log-contrast, the resistors 22 % -
-a factor 2.3. This is physics, not a solver deficiency: a CSEM field is far more
+The conductors recover 50-54 % of their true log-contrast, the resistors 21-22 % -
+a factor 2.4. This is physics, not a solver deficiency: a CSEM field is far more
 sensitive to a conductor than to a resistor of the same contrast.
 
 The depth profile shows the same limitation and the shallow bias, as volume-
@@ -154,10 +154,10 @@ weighted geometric mean ρ in each body column (|x−x_c| ≤ 100, |y−y_c| ≤
 
 | band | C1 | C2 | R1 | R2 |
 |---|---|---|---|---|
-| z ∈ [−100, 0] | 77.1 | 81.4 | 111.3 | 114.6 |
-| **z ∈ [−200, −100]** | **22.4** | **20.3** | **201.2** | **198.8** |
-| z ∈ [−300, −200] | 46.2 | 44.3 | 139.7 | 134.8 |
-| z ∈ [−400, −300] | 56.3 | 54.3 | 116.7 | 114.7 |
+| z ∈ [−100, 0] | 77.8 | 82.5 | 111.1 | 114.9 |
+| **z ∈ [−200, −100]** | **22.2** | **20.1** | **199.9** | **198.5** |
+| z ∈ [−300, −200] | 45.5 | 43.3 | 139.8 | 134.0 |
+| z ∈ [−400, −300] | 57.0 | 54.9 | 115.9 | 113.2 |
 
 The anomaly concentrates in the upper half of the true body and decays below
 it - source and receivers both sit on the air/earth interface at a 4 km offset,
@@ -171,31 +171,31 @@ three further questions. All three are answered by the run above.
 
 1. **Polarity.** Does each quadrant come back with the correct sign? **Yes**, all
    four. The analyzer checks this first, before any quantitative tolerance.
-2. **Cross-contamination.** Does a conductor leak into the neighbouring
+2. **Cross-contamination.** Does a conductor leak into the neighboring
    resistor's quadrant? **No** - zero wrong-sign cells among the 6330 inside the
    true boxes.
 3. **Separation.** Are the bodies resolved as four distinct anomalies across
    their 100 m gaps, or smeared into one structure? **Distinct.** Every body's
    recovered volume is at or below the true 8 x 10^6 m^3 with an in-box fraction
-   of 84-100 %, so nothing has merged; the failure mode to watch for is the
+   of 83-100 %, so nothing has merged; the failure mode to watch for is the
    opposite one, a volume much larger than the truth with a low in-box fraction.
 
 What the case does *not* demonstrate is amplitude recovery. The conductors come
-back at 49-53 % of their true log-contrast and the resistors at 22 %, so any
+back at 50-54 % of their true log-contrast and the resistors at 21-22 %, so any
 claim that the inversion "recovers the amplitude" of these bodies is not
 supported by these numbers. The location and the sign are recovered; the
-magnitude is not, and the 2.3x conductor/resistor asymmetry is the expected
+magnitude is not, and the 2.4x conductor/resistor asymmetry is the expected
 physics rather than a defect.
 
 ## Convergence record
 
-`reference/` also ships the optimisation history of this run, so a new run can
+`reference/` also ships the optimization history of this run, so a new run can
 be compared step by step and not only on its final metrics:
 
 | file | content |
 |---|---|
-| `lbfgs_log.txt` | one row per accepted step with evaluations, RMS, regularization term, \|g\|, \|g\|/\|x\|, step length, KSP iterations and wall time, plus the exit reason. 91 rows, iteration 0 (the starting model) to 90. |
-| `rms_history.txt` | the 96 entries of `/rms_history`, one per objective-gradient evaluation, including the 5 rejected line-search trials. Not monotone, while the accepted steps are. |
+| `lbfgs_log.txt` | one row per accepted step with evaluations, RMS, regularization term, \|g\|, \|g\|/\|x\|, step length, KSP iterations and wall time, plus the exit reason. 80 rows, iteration 0 (the starting model) to 79. |
+| `rms_history.txt` | the 84 entries of `/rms_history`, one per objective-gradient evaluation, including the 4 rejected line-search trials. Not monotone, while the accepted steps are. |
 
 ## Regenerating this file
 
@@ -209,9 +209,9 @@ python3 examples/im_csem_checkerboard/scripts/analyze_inversion.py \
 
 It reports PASS when every value falls inside the tolerances in
 `reference_metrics.json`. Those bands are set around the run recorded here, wide
-enough for the run-to-run drift noted above and for a re-meshed discretisation,
+enough for the run-to-run drift noted above and for a re-meshed discretization,
 tight enough to fail if a body is lost, misplaced or comes back with the wrong
-sign. Re-meshing changes the discretisation, so it requires the whole pipeline
+sign. Re-meshing changes the discretization, so it requires the whole pipeline
 to be rerun and this file regenerated.
 
 The convergence record is extracted from a finished run rather than written by
