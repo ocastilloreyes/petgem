@@ -16,18 +16,18 @@
   },
   "convergence": {
     "initial_rms": 11.058,
-    "final_rms": 1.0498,
-    "iterations": 91,
-    "objgrad_evaluations": 99,
+    "final_rms": 1.0496,
+    "iterations": 93,
+    "objgrad_evaluations": 103,
     "termination": "CONVERGED_RMSTOL"
   },
   "recovered_model": {
     "background_ohm_m": 100.0,
-    "min_resistivity_ohm_m": 11.00,
-    "anomaly_centroid_m": [0.2, -3.1, -163.4],
+    "min_resistivity_ohm_m": 9.74,
+    "anomaly_centroid_m": [1.1, -2.8, -165.8],
     "lateral_offset_m": 3.1,
-    "vertical_offset_m": 36.6,
-    "conductor_volume_m3": 3.711e6,
+    "vertical_offset_m": 34.2,
+    "conductor_volume_m3": 4.126e6,
     "fraction_in_true_box": 0.72
   },
   "conductor_threshold_ohm_m": 30.0,

@@ -92,15 +92,15 @@ surface. Receivers cover ``x, y`` in ``[-200, 200]`` m at 20 m spacing.
    * - RMS of the true model
      - 0.994
    * - Initial / final RMS
-     - 11.058 / 1.0498
+     - 11.058 / 1.0496
    * - Termination
-     - ``CONVERGED_RMSTOL`` after 91 steps (99 evaluations)
+     - ``CONVERGED_RMSTOL`` after 93 steps (103 evaluations)
    * - Minimum recovered resistivity
-     - 11.00 Ω·m (true 10 Ω·m)
+     - 9.74 Ω·m (true 10 Ω·m)
    * - Lateral / vertical offset of the conductor
-     - 3.1 m / +36.6 m (shallower)
+     - 3.1 m / +34.2 m (shallower)
    * - Conductor volume (ρ < 30 Ω·m)
-     - 3.71 × 10⁶ m³ (true 8.0 × 10⁶)
+     - 4.13 × 10⁶ m³ (true 8.0 × 10⁶)
 
 The conductor is found at the right place and resistivity, but shallow and
 smaller than the truth. Source and receivers lie on the surface, so the
@@ -119,7 +119,7 @@ airwave dominates the data and the depth resolution is limited.
    :align: center
    :width: 60%
 
-   Recovered resistivity at the last step (iteration 91), section ``y = 0``. Dashed
+   Recovered resistivity at the last step (iteration 93), section ``y = 0``. Dashed
    lines: true bodies.
 
    .. image:: /_static/images/im_section_colorbar.png
@@ -143,13 +143,13 @@ Four 200 m cubes at 100 to 300 m depth with 100 m gaps: two conductors
    * - RMS of the true model
      - 0.9864
    * - Initial / final RMS
-     - 6.1086 / 1.0494
+     - 6.1086 / 1.0483
    * - Termination
-     - ``CONVERGED_RMSTOL`` after 90 steps (96 evaluations)
+     - ``CONVERGED_RMSTOL`` after 79 steps (84 evaluations)
    * - Conductors C1 / C2, mean resistivity
-     - 32.1 / 29.5 Ω·m (true 10)
+     - 31.6 / 28.9 Ω·m (true 10)
    * - Resistors R1 / R2, mean resistivity
-     - 167.7 / 164.4 Ω·m (true 1000)
+     - 167.2 / 163.8 Ω·m (true 1000)
    * - Wrong-sign cells inside the true bodies
      - 0 of 6330
 
@@ -169,7 +169,7 @@ recover more of their contrast than the resistors.
    :align: center
    :width: 60%
 
-   Recovered resistivity at the last step (iteration 90), section ``z = -200`` m. Dashed
+   Recovered resistivity at the last step (iteration 79), section ``z = -200`` m. Dashed
    lines: true bodies.
 
    .. image:: /_static/images/im_section_colorbar.png

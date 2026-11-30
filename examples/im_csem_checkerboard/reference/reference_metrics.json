@@ -2,7 +2,7 @@
   "name": "im_csem_checkerboard - CSEM inversion benchmark, synthetic model 2",
   "description": "Controlled 3-D CSEM inversion: a checkerboard of four 200 m cubes - two 10 ohm-m conductors and two 1000 ohm-m resistors - in a 100 ohm-m halfspace, recovered from noisy multi-frequency surface data.",
   "_coordinates": "z NEGATIVE down (depth is a negative z), matching examples/fm_csem_marine; z = 0 is the air/earth interface.",
-  "_run": "112 MPI tasks, PCBDDC (configs/solver_bddc.txt), 00:45:32. Mesh 57276 cells, 355502 DOFs at order 2. The domain decomposition is part of the configuration: reproduce at 112 tasks.",
+  "_run": "112 MPI tasks, PCBDDC (configs/solver_bddc.txt), 00:39:45. Mesh 57276 cells, 355502 DOFs at order 2. The domain decomposition is part of the configuration: reproduce at 112 tasks.",
   "true_model": {
     "background_ohm_m": 100.0,
     "bodies": [
@@ -45,28 +45,28 @@
   },
   "convergence": {
     "initial_rms": 6.1086,
-    "final_rms": 1.0494,
-    "iterations": 90,
-    "objgrad_evaluations": 96,
+    "final_rms": 1.0483,
+    "iterations": 79,
+    "objgrad_evaluations": 84,
     "termination": "CONVERGED_RMSTOL",
-    "_iterations_not_reproducible": "The step count is NOT reproducible to the unit. Two runs from the same bundle on 112 tasks took 91 and 90 steps."
+    "_iterations_not_reproducible": "The step count is NOT reproducible to the unit. Two runs from the same bundle on 112 tasks can differ by one step."
   },
   "recovered_model": {
     "background_ohm_m": 100.0,
     "bodies": {
-      "C1": {"peak_ohm_m": 7.25,   "mean_ohm_m": 32.1,  "centroid_m": [136.8, -157.7, -148.3], "lateral_offset_m": 15.2, "vertical_offset_m": 51.7, "volume_m3": 3.117e6, "fraction_in_true_box": 0.91, "log_contrast_recovered": 0.49},
-      "C2": {"peak_ohm_m": 7.01,   "mean_ohm_m": 29.5,  "centroid_m": [-150.9, 172.8, -159.7], "lateral_offset_m": 22.8, "vertical_offset_m": 40.3, "volume_m3": 4.127e6, "fraction_in_true_box": 0.84, "log_contrast_recovered": 0.53},
-      "R1": {"peak_ohm_m": 291.08, "mean_ohm_m": 167.7, "centroid_m": [164.1, 164.3, -147.0],  "lateral_offset_m": 20.0, "vertical_offset_m": 53.0, "volume_m3": 4.670e5, "fraction_in_true_box": 1.00, "log_contrast_recovered": 0.22},
-      "R2": {"peak_ohm_m": 335.20, "mean_ohm_m": 164.4, "centroid_m": [-135.9, -151.2, -134.9],"lateral_offset_m": 14.2, "vertical_offset_m": 65.1, "volume_m3": 6.325e5, "fraction_in_true_box": 1.00, "log_contrast_recovered": 0.22}
+      "C1": {"peak_ohm_m": 7.10,   "mean_ohm_m": 31.6,  "centroid_m": [136.5, -163.2, -150.8], "lateral_offset_m": 18.9, "vertical_offset_m": 49.2, "volume_m3": 3.318e6, "fraction_in_true_box": 0.87, "log_contrast_recovered": 0.50},
+      "C2": {"peak_ohm_m": 6.58,   "mean_ohm_m": 28.9,  "centroid_m": [-151.4, 177.0, -161.8], "lateral_offset_m": 27.1, "vertical_offset_m": 38.2, "volume_m3": 4.263e6, "fraction_in_true_box": 0.83, "log_contrast_recovered": 0.54},
+      "R1": {"peak_ohm_m": 300.84, "mean_ohm_m": 167.2, "centroid_m": [163.5, 180.6, -152.6],  "lateral_offset_m": 33.4, "vertical_offset_m": 47.4, "volume_m3": 5.408e5, "fraction_in_true_box": 0.98, "log_contrast_recovered": 0.22},
+      "R2": {"peak_ohm_m": 338.17, "mean_ohm_m": 163.8, "centroid_m": [-136.0, -157.0, -138.6],"lateral_offset_m": 15.6, "vertical_offset_m": 61.4, "volume_m3": 7.088e5, "fraction_in_true_box": 1.00, "log_contrast_recovered": 0.21}
     },
     "cross_contamination_cells": 0,
-    "_cross_contamination": "Wrong-sign cells among the 6330 inside the four true boxes. Outside them, 76 conductive and 0 resistive cells are anomalous, all 104-146 m from their own body centre (a cube corner is at 173 m), i.e. the smearing halo rather than artifacts.",
-    "_amplitude": "mean_ohm_m is the volume-weighted geometric mean inside box_m and is what describes the body; peak_ohm_m is a single-cell extremum and overshoots past the truth for the conductors. log_contrast_recovered is the fraction of |log10(rho_true/rho_background)| that the mean represents: the conductors recover about 2.3x more of their contrast than the resistors, which is the expected asymmetry - a CSEM field is far more sensitive to a conductor than to a resistor of equal contrast."
+    "_cross_contamination": "Wrong-sign cells among the 6330 inside the four true boxes. Outside them, 88 conductive and 1 resistive cells are anomalous, all 104-148 m from their own body center (a cube corner is at 173 m), i.e. the smearing halo rather than artifacts.",
+    "_amplitude": "mean_ohm_m is the volume-weighted geometric mean inside box_m and is what describes the body; peak_ohm_m is a single-cell extremum and overshoots past the truth for the conductors. log_contrast_recovered is the fraction of |log10(rho_true/rho_background)| that the mean represents: the conductors recover about 2.4x more of their contrast than the resistors, which is the expected asymmetry - a CSEM field is far more sensitive to a conductor than to a resistor of equal contrast."
   },
   "conductor_threshold_ohm_m": 30.0,
   "resistor_threshold_ohm_m": 250.0,
   "tolerances": {
-    "_basis": "Bands around the measured run, wide enough for the run-to-run drift above and for a re-meshed discretisation; tight enough to fail if a body is lost, misplaced or comes back with the wrong sign.",
+    "_basis": "Bands around the measured run, wide enough for the run-to-run drift above and for a re-meshed discretization; tight enough to fail if a body is lost, misplaced or comes back with the wrong sign.",
     "final_rms_max": 1.05,
     "background_ohm_m_pct": 2.0,
     "lateral_offset_m_max": 100.0,
@@ -76,6 +76,6 @@
       "R1": {"mean_ohm_m_range": [130.0, 400.0], "peak_ohm_m_range": [250.0, 1200.0], "volume_m3_range": [1.5e5, 1.6e6]},
       "R2": {"mean_ohm_m_range": [130.0, 400.0], "peak_ohm_m_range": [250.0, 1200.0], "volume_m3_range": [1.5e5, 1.6e6]}
     },
-    "_resistor_offsets": "R1 and R2 fall back to the global 100 m bound: at the 250 ohm-m threshold they are 110 and 153 cells."
+    "_resistor_offsets": "R1 and R2 fall back to the global 100 m bound: at the 250 ohm-m threshold they are 125 and 165 cells."
   }
 }
