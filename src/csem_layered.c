@@ -39,6 +39,10 @@
 
 /* A height z lies on the interface z_i when |z - z_i| <= LAYERED_INTERFACE_RTOL max(1, |z_i|). */
 #define LAYERED_INTERFACE_RTOL 1.0e-8
+/** @brief Gauss-Legendre points per piece of a layered wire. */
+#define LAYERED_WIRE_POINTS 3
+/** @brief Max pieces of a layered wire per evaluation point. */
+#define LAYERED_WIRE_MAX_PIECES 4096
 
 /* Key (2009) 201-point filter: abscissae b_i and J0, J1 weights; lambda_i = b_i / r. */
 static const PetscReal key201Base[KEY201_SIZE] = {0.0006112527611295728,
@@ -1224,5 +1228,89 @@ PetscErrorCode destroyLayeredDipole(LayeredDipole *dipole) {
   PetscFunctionBeginUser;
   PetscCall(PetscFree3(dipole->depth, dipole->etaH, dipole->etaV));
   dipole->numLayers = 0;
+  PetscFunctionReturn(PETSC_SUCCESS);
+}
+
+/**
+ * @brief Evaluates E (and optionally H) of a straight wire at points.
+ *
+ * Point q splits the wire into n_q = ceil(2 L / r_q) pieces (at most
+ * LAYERED_WIRE_MAX_PIECES), with r_q its distance to the wire, and sums the
+ * dipoles of LAYERED_WIRE_POINTS Gauss-Legendre points per piece.
+ */
+PetscErrorCode evaluateLayeredWire(const LayeredModel *model, PetscReal freq, const PetscReal start[3], const PetscReal end[3],
+                                   PetscReal current, PetscInt numPoints, const PetscReal points[], const PetscInt layers[],
+                                   PetscScalar E[], PetscScalar H[]) {
+  PetscFunctionBeginUser;
+
+  PetscReal    tangent[3], length = 0.0, qx[LAYERED_WIRE_POINTS], qw[LAYERED_WIRE_POINTS], *groupPoints;
+  PetscInt    *pieces, *group, *groupLayers;
+  PetscBool   *done;
+  PetscScalar *Eg, *Hg = NULL;
+
+  for (PetscInt d = 0; d < 3; d++) length += (end[d] - start[d]) * (end[d] - start[d]);
+  length = PetscSqrtReal(length);
+  PetscCheck(length > 0.0, PETSC_COMM_SELF, PETSC_ERR_ARG_OUTOFRANGE, "evaluateLayeredWire: zero-length wire");
+  for (PetscInt d = 0; d < 3; d++) tangent[d] = (end[d] - start[d]) / length;
+  PetscCall(PetscDTGaussQuadrature(LAYERED_WIRE_POINTS, 0.0, 1.0, qx, qw));
+
+  PetscCall(PetscMalloc5(numPoints, &pieces, numPoints, &group, numPoints, &groupLayers, numPoints, &done, 3 * numPoints, &groupPoints));
+  PetscCall(PetscMalloc1(3 * numPoints, &Eg));
+  if (H) PetscCall(PetscMalloc1(3 * numPoints, &Hg));
+  for (PetscInt q = 0; q < numPoints; q++) {
+    const PetscReal *x = &points[3 * q];
+    PetscReal        s = 0.0, r = 0.0;
+    for (PetscInt d = 0; d < 3; d++) s += (x[d] - start[d]) * tangent[d];
+    s = PetscMin(length, PetscMax(0.0, s));
+    for (PetscInt d = 0; d < 3; d++) r += (x[d] - start[d] - s * tangent[d]) * (x[d] - start[d] - s * tangent[d]);
+    r = PetscSqrtReal(r);
+    PetscCheck(r > 0.0, PETSC_COMM_SELF, PETSC_ERR_ARG_OUTOFRANGE, "evaluateLayeredWire: point %" PetscInt_FMT " lies on the wire", q);
+    pieces[q] = (PetscInt)PetscMin((PetscReal)LAYERED_WIRE_MAX_PIECES, PetscCeilReal(2.0 * length / r));
+    pieces[q] = PetscMax(1, pieces[q]);
+    done[q]   = PETSC_FALSE;
+    for (PetscInt d = 0; d < 3; d++) {
+      E[3 * q + d] = 0.0;
+      if (H) H[3 * q + d] = 0.0;
+    }
+  }
+
+  /* Points with the same number of pieces share the dipoles */
+  for (PetscInt q0 = 0; q0 < numPoints; q0++) {
+    const PetscInt n  = pieces[q0];
+    PetscInt       ng = 0;
+
+    if (done[q0]) continue;
+    for (PetscInt q = q0; q < numPoints; q++)
+      if (!done[q] && pieces[q] == n) {
+        group[ng] = q;
+        if (layers) groupLayers[ng] = layers[q];
+        for (PetscInt d = 0; d < 3; d++) groupPoints[3 * ng + d] = points[3 * q + d];
+        done[q] = PETSC_TRUE;
+        ng++;
+      }
+    for (PetscInt p = 0; p < n; p++)
+      for (PetscInt k = 0; k < LAYERED_WIRE_POINTS; k++) {
+        const PetscReal s = length * ((PetscReal)p + qx[k]) / (PetscReal)n;
+        PetscReal       position[3], moment[3];
+        LayeredDipole   dipole;
+
+        for (PetscInt d = 0; d < 3; d++) {
+          position[d] = start[d] + s * tangent[d];
+          moment[d]   = current * length * qw[k] / (PetscReal)n * tangent[d];
+        }
+        PetscCall(createLayeredDipole(model, freq, position, moment, &dipole));
+        PetscCall(evaluateLayeredDipole(&dipole, ng, groupPoints, layers ? groupLayers : NULL, Eg, Hg));
+        PetscCall(destroyLayeredDipole(&dipole));
+        for (PetscInt i = 0; i < ng; i++)
+          for (PetscInt d = 0; d < 3; d++) {
+            E[3 * group[i] + d] += Eg[3 * i + d];
+            if (H) H[3 * group[i] + d] += Hg[3 * i + d];
+          }
+      }
+  }
+
+  PetscCall(PetscFree(Hg));
+  PetscCall(PetscFree(Eg));
+  PetscCall(PetscFree5(pieces, group, groupLayers, done, groupPoints));
   PetscFunctionReturn(PETSC_SUCCESS);
 }

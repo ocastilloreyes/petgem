@@ -70,7 +70,7 @@ int runCsemForward(int argc, char **argv) {
   CsemPrimary    primary;
   PetscBool      secondary;
   Grid           grid;
-  CsemSourceSet  sources = {0, 0, NULL};
+  CsemSourceSet  sources = {0};
   Mat            A, B, X, G;
   IS             primalVertices = NULL;
   PetscScalar    constFactor;
@@ -156,7 +156,7 @@ int runCsemForward(int argc, char **argv) {
   PetscCall(VecDestroy(&conductivity));
   PetscCall(VecDestroy(&materialsId));
   PetscCall(VecDestroy(&receivers));
-  PetscCall(PetscFree(sources.sourceArray));
+  PetscCall(destroyCsemSourceSet(&sources));
 
   PetscCall(PetscFinalize());
   return 0;

@@ -35,7 +35,6 @@ def test_global_assembly(fm_run, order):
 
     # (c) per-order Nedelec DOF-per-entity closed forms.
     assert s["order"] == order
-    assert s["dof_vertex"] == 0
     assert s["dof_edge"] == order
     assert s["dof_face"] == order * (order - 1)
     assert s["dof_volume"] == order * (order - 1) * (order - 2) // 2

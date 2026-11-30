@@ -43,14 +43,13 @@ OPTIONAL  (inversion control; defaults in brackets)\n\
   -im_rms_tol <r>            Absolute RMS early stop (0=off)   [0]\n\
   -im_rms_rtol <r>           RMS-plateau rel. threshold     [1e-3]\n\
   -im_rms_stall_window <n>   Stalled iters before stopping     [3]\n\
-  -im_diag_weight <r>        Gradient-smoother self-weight     [0]\n\
   -im_fixed_materials <ids>  Material IDs frozen in smoothing\n\
   -im_snapshot_interval <n>  Write VTU every N steps (0=off)   [0]\n\
   -im_observed_mode <m>      external | fm_native     [external]\n\
   -im_observed_file <f>      Observed-data file (req. fm_native)\n\
   -im_data_components <l>    Fitted data, comma-separated:\n\
                              Ex Ey Ez Hx Hy Hz Zxx Zxy Zyx Zyy  [Ex]\n\
-  -im_gradient_check         Check the adjoint gradient and stop\n\
+  -im_gradient_check         Check the gradients and stop\n\
   -im_gradient_check_eps <l> Check step sizes   [1e-1,1e-2,1e-3,1e-4]\n\
 \n\
 FIELD FORMULATION  (defaults in brackets)\n\
@@ -162,6 +161,7 @@ int runCsemInverse(int argc, char **argv) {
 
   /* Free memory */
   if (secondary) PetscCall(destroyCsemBackground(&background));
+  PetscCall(destroyInversionSources(&imParams));
   PetscCall(destroyGrid(&grid));
   PetscCall(DMDestroy(&dm));
   PetscCall(VecDestroy(&conductivity));

@@ -4,8 +4,8 @@
  * Date: 2026-10-09
  *
  * Description:
- * Input and output of the CSEM inversion: options, sources, observed data,
- * results and VTU snapshots.
+ * Input and output of the inversion: options, CSEM sources, observed data,
+ * run report, results and VTU snapshots.
  */
 
 /* C libraries */
@@ -204,41 +204,10 @@ static PetscErrorCode createPlainCopy(Vec src, const char *name, Vec *out) {
  */
 static PetscErrorCode readObservedExternal(const char *file, const char *name, PetscInt numFreqs, PetscInt numReceivers, PetscScalar *obs) {
   PetscFunctionBeginUser;
-  MPI_Comm    comm = PETSC_COMM_WORLD;
-  PetscMPIInt rank;
-  char        path[64];
+  PetscBool found;
 
-  PetscCall(PetscSNPrintf(path, sizeof(path), "/observed/%s", name));
-  PetscCallMPI(MPI_Comm_rank(comm, &rank));
-  if (rank == 0) {
-    hid_t   fileId, dset, space, h5complex;
-    hsize_t dims[2] = {0, 0};
-    herr_t  status;
-
-    fileId = H5Fopen(file, H5F_ACC_RDONLY, H5P_DEFAULT);
-    PetscCheck(fileId >= 0, PETSC_COMM_SELF, PETSC_ERR_FILE_OPEN, "Cannot open %s", file);
-    PetscCheck(H5Lexists(fileId, "/observed", H5P_DEFAULT) > 0 && H5Lexists(fileId, path, H5P_DEFAULT) > 0, PETSC_COMM_SELF,
-               PETSC_ERR_FILE_READ, "Cannot find %s in %s (see -im_data_components)", path, file);
-    dset = H5Dopen2(fileId, path, H5P_DEFAULT);
-    PetscCheck(dset >= 0, PETSC_COMM_SELF, PETSC_ERR_FILE_READ, "Cannot open %s in %s", path, file);
-    space = H5Dget_space(dset);
-    PetscCheck(H5Sget_simple_extent_ndims(space) == 2, PETSC_COMM_SELF, PETSC_ERR_FILE_READ, "%s must be 2D", path);
-    H5Sget_simple_extent_dims(space, dims, NULL);
-    H5Sclose(space);
-    PetscCheck((PetscInt)dims[0] == numFreqs && (PetscInt)dims[1] == numReceivers, PETSC_COMM_SELF, PETSC_ERR_FILE_READ,
-               "%s shape [%llu x %llu] != expected [%" PetscInt_FMT " x %" PetscInt_FMT "]", path, (unsigned long long)dims[0],
-               (unsigned long long)dims[1], numFreqs, numReceivers);
-
-    h5complex = H5Tcreate(H5T_COMPOUND, sizeof(PetscScalar));
-    H5Tinsert(h5complex, "r", 0, H5T_NATIVE_DOUBLE);
-    H5Tinsert(h5complex, "i", sizeof(double), H5T_NATIVE_DOUBLE);
-    status = H5Dread(dset, h5complex, H5S_ALL, H5S_ALL, H5P_DEFAULT, obs);
-    H5Tclose(h5complex);
-    H5Dclose(dset);
-    H5Fclose(fileId);
-    PetscCheck(status >= 0, PETSC_COMM_SELF, PETSC_ERR_FILE_READ, "Cannot read %s from %s", path, file);
-  }
-  PetscCallMPI(MPI_Bcast(obs, (PetscMPIInt)(numFreqs * numReceivers), MPIU_SCALAR, 0, comm));
+  PetscCall(readObservedDataset(file, name, numFreqs, numReceivers, PETSC_TRUE, obs, &found));
+  PetscCheck(found, PETSC_COMM_WORLD, PETSC_ERR_FILE_READ, "Cannot find /observed/%s in %s (see -im_data_components)", name, file);
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
@@ -383,7 +352,6 @@ PetscErrorCode readImParams(ImParams *imParams) {
   imParams->errorLevel            = 0.01;
   imParams->gtol                  = 1e-5;
   imParams->rmsTol                = 0.0; /* 0 => disabled */
-  imParams->diagGradientWeight    = 0.0;
   imParams->numFixedMaterials     = IM_MAX_FIXED_MATERIALS;
   imParams->fixedMaterialsFromCli = PETSC_FALSE;
   imParams->snapshotInterval      = 0;
@@ -414,8 +382,6 @@ PetscErrorCode readImParams(ImParams *imParams) {
                              imParams->rmsRelTol, &imParams->rmsRelTol, NULL));
   PetscCall(PetscOptionsInt("-im_rms_stall_window", "Consecutive iterations below -im_rms_rtol required to declare an RMS plateau",
                             "im.csem", imParams->rmsStallWindow, &imParams->rmsStallWindow, NULL));
-  PetscCall(PetscOptionsReal("-im_diag_weight", "Self-weight in the gradient smoother", "im.csem", imParams->diagGradientWeight,
-                             &imParams->diagGradientWeight, NULL));
   PetscCall(PetscOptionsIntArray(
       "-im_fixed_materials",
       "Comma-separated list of material IDs excluded from gradient smoothing (CLI overrides bundle /im_meta/fixed_materials)", "im.csem",
@@ -569,83 +535,98 @@ PetscErrorCode loadInversionMetaFromBundle(const char *bundleFile, ImParams *imP
 /**
  * @brief Loads inversion sources from the unified PETGEM HDF5 bundle.
  *
- * This function reads the /sources group from the input bundle and
- * constructs the inversion source list used by the optimization layer.
- * Each entry corresponds to one frequency-dipole configuration, with
- * shared structure between forward and inverse problems.
- *
- * The data is stored as PETSc Vecs, so loading is performed using
- * PetscViewerHDF5 + VecLoad to preserve correct scalar-type handling.
- *
- * The function populates:
- *   - imParams->imSources[] (per-frequency dipole definitions)
- *   - imParams->numFreqs     (number of loaded entries)
- *
- * A hard limit (IM_MAX_FREQUENCIES) is enforced to prevent oversized
- * inversion problems.
+ * Rows with the same frequency and transmitter id form one entry. A hard
+ * limit (IM_MAX_FREQUENCIES) is enforced on the number of entries.
  */
 PetscErrorCode setupInversionSources(const char *bundleFile, ImParams *imParams) {
   PetscFunctionBeginUser;
 
-  PetscInt   count;
-  PetscReal *rows;
+  PetscInt   count, numEntries = 0, *entry;
+  PetscReal *rows, *entryRows;
 
   PetscCheck(bundleFile && bundleFile[0] != '\0', PETSC_COMM_WORLD, PETSC_ERR_ARG_NULL, "setupInversionSources: bundleFile is empty.");
 
-  /* Same /sources group as the forward kernel, one entry per (frequency, dipole) */
+  /* Same /sources group as the forward kernel, one row per (frequency, record) */
   PetscCall(loadSourceRows(bundleFile, &count, &rows));
-  PetscCheck(count <= IM_MAX_FREQUENCIES, PETSC_COMM_WORLD, PETSC_ERR_SUP,
-             "Too many inversion sources (%" PetscInt_FMT " > max %d); "
-             "bump IM_MAX_FREQUENCIES in include/constants.h to raise the cap",
-             count, IM_MAX_FREQUENCIES);
-
+  PetscCall(PetscMalloc2(count, &entry, count * CSEM_SRC_NUM_COLUMNS, &entryRows));
   for (PetscInt i = 0; i < count; i++) {
-    const PetscReal *r       = &rows[i * CSEM_SRC_NUM_COLUMNS];
-    ImCsemSource    *src     = &imParams->imSources[i];
-    src->freq                = r[CSEM_SRC_FREQ];
-    src->dipole.position[0]  = r[CSEM_SRC_X];
-    src->dipole.position[1]  = r[CSEM_SRC_Y];
-    src->dipole.position[2]  = r[CSEM_SRC_Z];
-    src->dipole.current      = r[CSEM_SRC_CURRENT];
-    src->dipole.length       = r[CSEM_SRC_LENGTH];
-    src->dipole.dipAngle     = r[CSEM_SRC_DIP];
-    src->dipole.azimuthAngle = r[CSEM_SRC_AZIMUTH];
+    const PetscReal *r  = &rows[i * CSEM_SRC_NUM_COLUMNS];
+    const PetscInt   tx = (PetscInt)PetscFloorReal(r[CSEM_SRC_TRANSMITTER] + 0.5);
+
+    PetscCheck(r[CSEM_SRC_FREQ] > 0.0, PETSC_COMM_WORLD, PETSC_ERR_FILE_UNEXPECTED,
+               "%s: /sources/freq[%" PetscInt_FMT "] is missing or not positive", bundleFile, i);
+    entry[i] = -1;
+    for (PetscInt e = 0; e < numEntries; e++)
+      if (imParams->imSources[e].freq == r[CSEM_SRC_FREQ] && imParams->imSources[e].transmitter == tx) entry[i] = e;
+    if (entry[i] < 0) {
+      PetscCheck(numEntries < IM_MAX_FREQUENCIES, PETSC_COMM_WORLD, PETSC_ERR_SUP,
+                 "Too many inversion entries (> max %d); bump IM_MAX_FREQUENCIES in include/constants.h to raise the cap",
+                 IM_MAX_FREQUENCIES);
+      imParams->imSources[numEntries].freq        = r[CSEM_SRC_FREQ];
+      imParams->imSources[numEntries].transmitter = tx;
+      entry[i]                                    = numEntries++;
+    }
   }
+
+  for (PetscInt e = 0; e < numEntries; e++) {
+    PetscInt n = 0;
+    for (PetscInt i = 0; i < count; i++) {
+      if (entry[i] != e) continue;
+      PetscCall(PetscArraycpy(&entryRows[n * CSEM_SRC_NUM_COLUMNS], &rows[i * CSEM_SRC_NUM_COLUMNS], CSEM_SRC_NUM_COLUMNS));
+      entryRows[n * CSEM_SRC_NUM_COLUMNS + CSEM_SRC_TRANSMITTER] = 0.0;
+      n++;
+    }
+    PetscCall(createCsemSourceSet(bundleFile, n, entryRows, &imParams->imSources[e].set));
+  }
+  PetscCall(PetscFree2(entry, entryRows));
   PetscCall(PetscFree(rows));
 
-  imParams->numFreqs = count;
+  imParams->numFreqs = numEntries;
 
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
 /**
- * @brief Prints the "Inversion sources" and "Inversion parameters" sections.
+ * @brief Frees the source records of the inversion entries.
+ */
+PetscErrorCode destroyInversionSources(ImParams *imParams) {
+  PetscFunctionBeginUser;
+  for (PetscInt e = 0; e < imParams->numFreqs; e++) PetscCall(destroyCsemSourceSet(&imParams->imSources[e].set));
+  imParams->numFreqs = 0;
+  PetscFunctionReturn(PETSC_SUCCESS);
+}
+
+/**
+ * @brief Prints the "CSEM sources" and "Inversion parameters" sections.
  *
- * When every entry shares one dipole the dipole is printed once followed by
- * the list of frequencies; otherwise one table row is printed per entry. The
- * parameters section lists the L-BFGS settings, the active stopping criteria,
- * the data error level, the fixed materials, the smoother self-weight and the
- * snapshot interval.
+ * When every entry holds the same single record the record is printed once
+ * after the list of frequencies; otherwise one table row is printed per entry
+ * (frequency and the source-table row of its transmitter). The parameters
+ * section (logInversionParameters) gets the data components and the error
+ * level.
  */
 PetscErrorCode logInversionSummary(const ImParams *imParams) {
   PetscFunctionBeginUser;
 
   MPI_Comm          comm   = PETSC_COMM_WORLD;
-  const CsemSource *s0     = &imParams->imSources[0].dipole;
+  const CsemSource *s0     = &imParams->imSources[0].set.sourceArray[0];
   PetscBool         shared = PETSC_TRUE;
-  char              line[1024];
+  PetscInt          numTx  = 0;
+  char              line[1024], error[128];
 
-  for (PetscInt i = 1; i < imParams->numFreqs; i++) {
-    const CsemSource *s = &imParams->imSources[i].dipole;
-    if (s->position[0] != s0->position[0] || s->position[1] != s0->position[1] || s->position[2] != s0->position[2] ||
-        s->current != s0->current || s->length != s0->length || s->dipAngle != s0->dipAngle || s->azimuthAngle != s0->azimuthAngle) {
+  for (PetscInt i = 0; i < imParams->numFreqs; i++) {
+    const CsemSourceSet *set = &imParams->imSources[i].set;
+    const CsemSource    *s   = &set->sourceArray[0];
+    numTx                    = PetscMax(numTx, imParams->imSources[i].transmitter + 1);
+    if (csemNumDipoles(set) != 1 || s->type != s0->type || s->position[0] != s0->position[0] || s->position[1] != s0->position[1] ||
+        s->position[2] != s0->position[2] || s->current != s0->current || s->length != s0->length || s->dipAngle != s0->dipAngle ||
+        s->azimuthAngle != s0->azimuthAngle)
       shared = PETSC_FALSE;
-      break;
-    }
   }
 
-  PetscCall(logSection(comm, "Inversion sources"));
+  PetscCall(logSection(comm, "CSEM sources"));
   PetscCall(logKvInt(comm, "Number of entries", imParams->numFreqs));
+  PetscCall(logKvInt(comm, "Number of sources", shared ? 1 : numTx));
   if (shared) {
     line[0] = '\0';
     for (PetscInt i = 0; i < imParams->numFreqs; i++) {
@@ -653,23 +634,41 @@ PetscErrorCode logInversionSummary(const ImParams *imParams) {
       PetscCall(PetscStrlcat(line, formatReal(imParams->imSources[i].freq), sizeof(line)));
     }
     PetscCall(logKvStr(comm, "Frequencies (Hz)", line));
-    PetscCall(logKvf(comm, "Position (m)", "(%s, %s, %s)", formatReal(s0->position[0]), formatReal(s0->position[1]),
-                     formatReal(s0->position[2])));
-    PetscCall(logKvReal(comm, "Current (A)", s0->current));
-    PetscCall(logKvReal(comm, "Length (m)", s0->length));
-    PetscCall(logKvf(comm, "Dip / azimuth (deg)", "%s / %s", formatReal(s0->dipAngle), formatReal(s0->azimuthAngle)));
+    PetscCall(logSubsection(comm, "Source 1"));
+    PetscCall(logSubKvf(comm, "Type", "%s", csemSourceTypeNames[s0->type]));
+    PetscCall(logSubKvf(comm, "Current (A)", "%s", formatReal(s0->current)));
+    PetscCall(logSubKvf(comm, s0->type == CSEM_SOURCE_WIRE ? "Center (m)" : "Position (m)", "(%s, %s, %s)", formatReal(s0->position[0]),
+                        formatReal(s0->position[1]), formatReal(s0->position[2])));
+    PetscCall(logSubKvf(comm, s0->type == CSEM_SOURCE_MAGNETIC ? "Area (m^2)" : "Length (m)", "%s", formatReal(s0->length)));
+    PetscCall(logSubKvf(comm, "Dip / azimuth (deg)", "%s / %s", formatReal(s0->dipAngle), formatReal(s0->azimuthAngle)));
   } else {
-    PetscCall(PetscPrintf(comm, "     %-5s %10s  %-28s %8s %8s %8s %8s\n", "Entry", "Freq (Hz)", "Position (m)", "I (A)", "L (m)", "Dip",
-                          "Azimuth"));
+    PetscCall(PetscSNPrintf(line, sizeof(line), "%5s %10s  ", "Entry", "Freq (Hz)"));
+    PetscCall(logCsemSourceTableHeader(comm, line));
     for (PetscInt i = 0; i < imParams->numFreqs; i++) {
-      const CsemSource *s = &imParams->imSources[i].dipole;
-      char              pos[40];
-      PetscCall(PetscSNPrintf(pos, sizeof(pos), "(%s, %s, %s)", formatReal(s->position[0]), formatReal(s->position[1]),
-                              formatReal(s->position[2])));
-      PetscCall(PetscPrintf(comm, "     %5" PetscInt_FMT " %10s  %-28s %8s %8s %8s %8s\n", i + 1, formatReal(imParams->imSources[i].freq),
-                            pos, formatReal(s->current), formatReal(s->length), formatReal(s->dipAngle), formatReal(s->azimuthAngle)));
+      PetscCall(PetscSNPrintf(line, sizeof(line), "%5" PetscInt_FMT " %10s  ", i + 1, formatCompactReal(imParams->imSources[i].freq)));
+      PetscCall(logCsemSourceTableRow(comm, line, &imParams->imSources[i].set, 0, imParams->imSources[i].transmitter + 1));
     }
   }
+
+  line[0] = '\0';
+  for (PetscInt i = 0; i < imParams->numComponents; i++) {
+    if (i > 0) PetscCall(PetscStrlcat(line, ", ", sizeof(line)));
+    PetscCall(PetscStrlcat(line, imDataComponentNames[imParams->components[i]], sizeof(line)));
+  }
+  PetscCall(PetscSNPrintf(error, sizeof(error), "%s (from %s)", formatReal(imParams->errorLevel), imParams->errorLevelOrigin));
+  PetscCall(logInversionParameters(imParams, line, "Error level", error));
+
+  PetscFunctionReturn(PETSC_SUCCESS);
+}
+
+/**
+ * @brief Prints the "Inversion parameters" section of the run report.
+ */
+PetscErrorCode logInversionParameters(const ImParams *imParams, const char *components, const char *errorKey, const char *errorValue) {
+  PetscFunctionBeginUser;
+
+  MPI_Comm comm = PETSC_COMM_WORLD;
+  char     line[1024];
 
   PetscCall(logSection(comm, "Inversion parameters"));
   PetscCall(logKvInt(comm, "Max iterations", imParams->maxIter));
@@ -687,13 +686,8 @@ PetscErrorCode logInversionSummary(const ImParams *imParams) {
     PetscCall(logKvStr(comm, "Stop: RMS plateau", "disabled"));
   }
   PetscCall(logKvf(comm, "Stop: gradient", "|g|/|x| <= %s", formatCompactReal(imParams->gtol)));
-  line[0] = '\0';
-  for (PetscInt i = 0; i < imParams->numComponents; i++) {
-    if (i > 0) PetscCall(PetscStrlcat(line, ", ", sizeof(line)));
-    PetscCall(PetscStrlcat(line, imDataComponentNames[imParams->components[i]], sizeof(line)));
-  }
-  PetscCall(logKvStr(comm, "Data components", line));
-  PetscCall(logKvf(comm, "Error level", "%s (from %s)", formatReal(imParams->errorLevel), imParams->errorLevelOrigin));
+  PetscCall(logKvStr(comm, "Data components", components));
+  PetscCall(logKvStr(comm, errorKey, errorValue));
 
   line[0] = '\0';
   for (PetscInt i = 0; i < imParams->numFixedMaterials; i++) {
@@ -703,7 +697,6 @@ PetscErrorCode logInversionSummary(const ImParams *imParams) {
   }
   if (imParams->numFixedMaterials == 0) PetscCall(PetscStrncpy(line, "none", sizeof(line)));
   PetscCall(logKvf(comm, "Fixed materials", "%s (from %s)", line, imParams->fixedMaterialsOrigin));
-  PetscCall(logKvReal(comm, "Smoother self-weight", imParams->diagGradientWeight));
   if (imParams->snapshotInterval > 0) {
     PetscCall(logKvf(comm, "VTU snapshot", "every %s accepted L-BFGS step(s)", formatGroupedInt(imParams->snapshotInterval)));
   } else {
@@ -711,6 +704,68 @@ PetscErrorCode logInversionSummary(const ImParams *imParams) {
   }
   if (imParams->gradientCheck) PetscCall(logKvStr(comm, "Gradient check", "on (no inversion)"));
 
+  PetscFunctionReturn(PETSC_SUCCESS);
+}
+
+/**
+ * @brief Reads the /observed dataset name of numFreqs x numReceivers when it
+ *        exists.
+ *
+ * Rank 0 opens the file and reads the dataset with the {r, i} compound type
+ * (complex) or as float64 (real); the existence flag and the values are
+ * broadcast.
+ */
+PetscErrorCode readObservedDataset(const char *file, const char *name, PetscInt numFreqs, PetscInt numReceivers, PetscBool isComplex,
+                                   void *values, PetscBool *found) {
+  PetscFunctionBeginUser;
+  MPI_Comm    comm = PETSC_COMM_WORLD;
+  PetscMPIInt rank, exists = 0;
+  char        path[64];
+
+  PetscCall(PetscSNPrintf(path, sizeof(path), "/observed/%s", name));
+  PetscCallMPI(MPI_Comm_rank(comm, &rank));
+  if (rank == 0) {
+    hid_t fileId = H5Fopen(file, H5F_ACC_RDONLY, H5P_DEFAULT);
+
+    PetscCheck(fileId >= 0, PETSC_COMM_SELF, PETSC_ERR_FILE_OPEN, "Cannot open %s", file);
+    exists = (H5Lexists(fileId, "/observed", H5P_DEFAULT) > 0 && H5Lexists(fileId, path, H5P_DEFAULT) > 0) ? 1 : 0;
+    if (exists) {
+      hid_t   dset, space, memType;
+      hsize_t dims[2] = {0, 0};
+      herr_t  status;
+
+      dset = H5Dopen2(fileId, path, H5P_DEFAULT);
+      PetscCheck(dset >= 0, PETSC_COMM_SELF, PETSC_ERR_FILE_READ, "Cannot open %s in %s", path, file);
+      space = H5Dget_space(dset);
+      PetscCheck(H5Sget_simple_extent_ndims(space) == 2, PETSC_COMM_SELF, PETSC_ERR_FILE_READ, "%s must be 2D", path);
+      H5Sget_simple_extent_dims(space, dims, NULL);
+      H5Sclose(space);
+      PetscCheck((PetscInt)dims[0] == numFreqs && (PetscInt)dims[1] == numReceivers, PETSC_COMM_SELF, PETSC_ERR_FILE_READ,
+                 "%s shape [%llu x %llu] != expected [%" PetscInt_FMT " x %" PetscInt_FMT "]", path, (unsigned long long)dims[0],
+                 (unsigned long long)dims[1], numFreqs, numReceivers);
+
+      if (isComplex) {
+        memType = H5Tcreate(H5T_COMPOUND, sizeof(PetscScalar));
+        H5Tinsert(memType, "r", 0, H5T_NATIVE_DOUBLE);
+        H5Tinsert(memType, "i", sizeof(double), H5T_NATIVE_DOUBLE);
+      } else {
+        memType = H5Tcopy(H5T_NATIVE_DOUBLE);
+      }
+      status = H5Dread(dset, memType, H5S_ALL, H5S_ALL, H5P_DEFAULT, values);
+      H5Tclose(memType);
+      H5Dclose(dset);
+      PetscCheck(status >= 0, PETSC_COMM_SELF, PETSC_ERR_FILE_READ, "Cannot read %s from %s", path, file);
+    }
+    H5Fclose(fileId);
+  }
+  PetscCallMPI(MPI_Bcast(&exists, 1, MPI_INT, 0, comm));
+  *found = exists ? PETSC_TRUE : PETSC_FALSE;
+  if (exists) {
+    if (isComplex)
+      PetscCallMPI(MPI_Bcast(values, (PetscMPIInt)(numFreqs * numReceivers), MPIU_SCALAR, 0, comm));
+    else
+      PetscCallMPI(MPI_Bcast(values, (PetscMPIInt)(numFreqs * numReceivers), MPIU_REAL, 0, comm));
+  }
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
@@ -742,10 +797,10 @@ PetscErrorCode loadObservedDataset(const ImParams *imParams, PetscInt numReceive
   }
 
   PetscCall(logSection(comm, "Observed data"));
-  PetscCall(logKvStr(comm, "Dataset", line));
+  PetscCall(logKvStr(comm, "Datasets", line));
   PetscCall(logKvStr(comm, "File", where));
-  PetscCall(logKvInt(comm, "Frequencies", imParams->numFreqs));
-  PetscCall(logKvInt(comm, "Receivers", numReceivers));
+  PetscCall(logKvInt(comm, "Number of frequencies", imParams->numFreqs));
+  PetscCall(logKvInt(comm, "Number of receivers", numReceivers));
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
@@ -774,9 +829,10 @@ PetscErrorCode loadObservedDataset(const ImParams *imParams, PetscInt numReceive
  * indexed by. They differ by the rejected line-search trials, so consumers must
  * not use one where the other is meant.
  */
-PetscErrorCode writeInversionResults(const ImParams *imParams, DM dmConductivity, Vec conductivity, Vec X, const PetscReal *allRms,
-                                     PetscInt numIters, PetscInt numEvals, const char *reasonStr, const PetscReal *gradNorms,
-                                     PetscInt numGradNorms, const PetscScalar *dPre, PetscInt numReceivers, PetscReal rmsPre) {
+PetscErrorCode writeInversionResults(const ImParams *imParams, const InversionProblem *problem, DM dmConductivity, Vec conductivity, Vec X,
+                                     const PetscReal *allRms, PetscInt numIters, PetscInt numEvals, const char *reasonStr,
+                                     const PetscReal *gradNorms, PetscInt numGradNorms, const PetscScalar *dPre, PetscInt numReceivers,
+                                     PetscReal rmsPre) {
   PetscFunctionBeginUser;
 
   MPI_Comm comm = PetscObjectComm((PetscObject)dmConductivity);
@@ -804,10 +860,10 @@ PetscErrorCode writeInversionResults(const ImParams *imParams, DM dmConductivity
   PetscCall(VecView(outX, viewer));
 
   /* Root provenance block shared with fm.csem, then the inversion attributes. */
-  PetscCall(writeRunProvenance(viewer, &imParams->common, PETGEM_SIM_IM));
+  PetscCall(writeRunProvenance(viewer, &imParams->common, problem->simulationType));
   PetscCall(PetscViewerHDF5WriteAttribute(viewer, NULL, "num_frequencies", PETSC_INT, &imParams->numFreqs));
   PetscCall(PetscViewerHDF5WriteAttribute(viewer, NULL, "lambda", PETSC_REAL, &imParams->lambda));
-  PetscCall(PetscViewerHDF5WriteAttribute(viewer, NULL, "error_level", PETSC_REAL, &imParams->errorLevel));
+  PetscCall(problem->data.writeAttributes(problem->data.ctx, viewer));
   PetscCall(PetscViewerHDF5WriteAttribute(viewer, NULL, "num_iterations", PETSC_INT, &numIters));
   PetscCall(PetscViewerHDF5WriteAttribute(viewer, NULL, "num_objgrad_evaluations", PETSC_INT, &numEvals));
   PetscCall(PetscViewerHDF5WriteAttribute(viewer, NULL, "convergence_reason", PETSC_STRING, reasonStr));
@@ -824,8 +880,8 @@ PetscErrorCode writeInversionResults(const ImParams *imParams, DM dmConductivity
     char           components[256];
 
     components[0] = '\0';
-    for (PetscInt i = 0; i < imParams->numComponents; i++) {
-      const char *comp = imDataComponentNames[imParams->components[i]];
+    for (PetscInt i = 0; i < problem->data.numComponents; i++) {
+      const char *comp = problem->data.componentNames[i];
       char        name[32];
       Vec         preVec;
 
@@ -861,24 +917,27 @@ PetscErrorCode writeInversionResults(const ImParams *imParams, DM dmConductivity
 /**
  * @brief Writes the gradient check to {output_dir}/{output_filename}.h5.
  */
-PetscErrorCode writeGradientCheck(const ImParams *imParams, MPI_Comm comm, const PetscReal *eps, const PetscReal *fd,
-                                  const PetscReal *adjoint, PetscInt n) {
+PetscErrorCode writeGradientCheck(const ImParams *imParams, const InversionProblem *problem, MPI_Comm comm, const PetscReal *eps,
+                                  const PetscReal *fd, const PetscReal *adjoint, const PetscReal *fdObjective,
+                                  const PetscReal *gradObjective, PetscInt n) {
   PetscFunctionBeginUser;
   char        outFile[PETSC_MAX_PATH_LEN], components[256];
   PetscViewer viewer;
 
   PetscCall(buildOutputPath(&imParams->common, ".h5", outFile, sizeof(outFile)));
   PetscCall(PetscViewerHDF5Open(comm, outFile, FILE_MODE_WRITE, &viewer));
-  PetscCall(writeRunProvenance(viewer, &imParams->common, PETGEM_SIM_IM));
+  PetscCall(writeRunProvenance(viewer, &imParams->common, problem->simulationType));
   components[0] = '\0';
-  for (PetscInt i = 0; i < imParams->numComponents; i++) {
+  for (PetscInt i = 0; i < problem->data.numComponents; i++) {
     PetscCall(PetscStrlcat(components, (i == 0) ? "" : ",", sizeof(components)));
-    PetscCall(PetscStrlcat(components, imDataComponentNames[imParams->components[i]], sizeof(components)));
+    PetscCall(PetscStrlcat(components, problem->data.componentNames[i], sizeof(components)));
   }
   PetscCall(PetscViewerHDF5WriteAttribute(viewer, NULL, "data_components", PETSC_STRING, components));
   PetscCall(writeRealHistory(viewer, comm, "gradient_check_eps", eps, n));
   PetscCall(writeRealHistory(viewer, comm, "gradient_check_fd", fd, n));
   PetscCall(writeRealHistory(viewer, comm, "gradient_check_adjoint", adjoint, n));
+  PetscCall(writeRealHistory(viewer, comm, "gradient_check_objective_fd", fdObjective, n));
+  PetscCall(writeRealHistory(viewer, comm, "gradient_check_objective_gradient", gradObjective, n));
   PetscCall(PetscViewerDestroy(&viewer));
   PetscFunctionReturn(PETSC_SUCCESS);
 }

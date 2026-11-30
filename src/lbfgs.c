@@ -139,7 +139,7 @@ static PetscErrorCode searchDirection(LbfgsHistory *h, Vec G, Vec d) {
 static PetscErrorCode updateHistory(LbfgsHistory *h, Vec X, Vec Xnew, Vec G, Vec Gnew, PetscReal ys, MPI_Comm comm) {
   PetscFunctionBeginUser;
   if (ys <= 1e-30) {
-    PetscCall(PetscPrintf(comm, "   L-BFGS: skipping update (y^T s = %g); keeping history.\n", (double)ys));
+    PetscCall(logWarning(comm, "L-BFGS update skipped (y^T s = %g); history kept", (double)ys));
     PetscFunctionReturn(PETSC_SUCCESS);
   }
   PetscCall(VecCopy(Xnew, h->S[h->ptr]));
@@ -295,7 +295,7 @@ PetscErrorCode lbfgsOptimize(const LbfgsProblem *problem, const LbfgsOptions *op
     PetscCall(searchDirection(&hist, G, d));
     PetscCall(realDot(G, d, &gTd));
     if (gTd >= 0.0) {
-      PetscCall(PetscPrintf(comm, "   L-BFGS: positive curvature detected; resetting to steepest descent.\n"));
+      PetscCall(logWarning(comm, "L-BFGS direction is not a descent direction; restarted from steepest descent"));
       PetscCall(VecCopy(G, d));
       PetscCall(VecScale(d, -1.0));
       PetscCall(realDot(G, d, &gTd));

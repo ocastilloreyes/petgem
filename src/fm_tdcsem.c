@@ -70,7 +70,7 @@ int runTdcsemForward(int argc, char **argv) {
   PetgemParams  params;
   TdParams      td = {0};
   Grid          grid;
-  CsemSourceSet sources = {0, 0, NULL};
+  CsemSourceSet sources = {0};
   Mat           K, Ms, G, B0, E, E1, E2, Enext, Etrial, R, swap;
   IS            primalVertices = NULL;
   TdStepper     current = {0}, trial = {0};
@@ -229,7 +229,7 @@ int runTdcsemForward(int argc, char **argv) {
   PetscCall(VecDestroy(&conductivity));
   PetscCall(VecDestroy(&materialsId));
   PetscCall(VecDestroy(&receivers));
-  PetscCall(PetscFree(sources.sourceArray));
+  PetscCall(destroyCsemSourceSet(&sources));
   PetscCall(destroyTdParams(&td));
 
   PetscCall(PetscFinalize());

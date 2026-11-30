@@ -20,6 +20,9 @@
                              createCsemPrimary, computeCsemPrimary (layered and
                              model), assembleCsemSecondaryRhs,
                              addCsemPrimaryAtReceivers
+    smoother  test_smoother  buildNeighborSmoothingGraph, applyGraphSmoothing and
+                             applyGraphSmoothingTranspose: dot-product identity,
+                             fixed cells
 
 Each harness prints "<n> failures" and exits non-zero on failure.
 """
@@ -38,6 +41,7 @@ CASES = [
     ("test_csem_layered", [1], [1]),
     ("test_csem_background", [1], [1]),
     ("test_csem_primary", PIPELINE_ORDERS, [1, 3]),
+    ("test_smoother", [1], [1, 3]),
 ]
 
 PARAMS = [pytest.param(name, order, nprocs, id=f"{name}-p{order}-np{nprocs}")

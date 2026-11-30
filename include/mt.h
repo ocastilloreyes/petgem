@@ -97,6 +97,20 @@ PetscErrorCode readMtParams(MtParams *mtParams);
 PetscErrorCode loadMtSettings(const PetgemParams *params, MtParams *mtParams);
 
 /**
+ * @brief Reads the MT frequencies from the bundle's /mt/freq dataset.
+ *
+ * The values are not validated; loadMtSettings requires one positive entry.
+ *
+ * @param[in]  params    Parameters (input file).
+ * @param[out] numFreqs  Number of frequencies.
+ * @param[out] freqs     Frequencies (Hz); free with PetscFree.
+ *
+ * @return PetscErrorCode PETSC_SUCCESS on success,
+ *         or a PETSc error code otherwise.
+ */
+PetscErrorCode loadMtFrequencies(const PetgemParams *params, PetscInt *numFreqs, PetscReal **freqs);
+
+/**
  * @brief Assigns each boundary face to a box face Gamma_1..Gamma_6.
  *
  * Fails if a face normal is not aligned with a coordinate axis or the face

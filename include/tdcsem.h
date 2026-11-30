@@ -89,7 +89,7 @@ typedef struct {
   PetscInt numDoubled;  /**< Accepted doubling trials. */
   PetscInt numRejected; /**< Rejected doubling trials. */
   PetscInt its;         /**< KSP iterations over all solves. */
-  char     solver[32];  /**< PC type, or factorization package. */
+  char     solver[64];  /**< Solver name (getSolverName). */
 } TdStats;
 
 /**
@@ -154,7 +154,7 @@ PetscErrorCode loadTdSettings(const PetgemParams *params, CsemSourceSet *sources
 PetscErrorCode destroyTdParams(TdParams *td);
 
 /**
- * @brief Prints the "CSEM source(s)" and "Time stepping" sections of the run report.
+ * @brief Prints the "CSEM sources" and "Time stepping" sections of the run report.
  *
  * @param[in] sources  Transmitter set.
  * @param[in] td       Time-stepping options and waveform.

@@ -263,6 +263,92 @@ static void check_interface_side(void) {
 }
 
 /**
+ * @brief Checks a wire in one and four equal layers against the whole-space
+ *        line integral, and a wire in a layered model against a fine sum of
+ *        its dipoles, at points far from and close to the wire.
+ *
+ * Point 1 lies 10 m from the middle of the wire, where omega mu sigma r^2 =
+ * 1.6e-4 and the galvanic fields of the dipoles cancel; its tolerance is
+ * that of the dipole kernel times the cancellation.
+ */
+static void check_wire(void) {
+  const PetscReal freq = 2.0, current = 1.5, sigma = 0.1;
+  const PetscReal start[3] = {-100.0, 20.0, -300.0}, end[3] = {100.0, -30.0, -280.0};
+  const PetscReal s1[1] = {sigma}, s4[4] = {sigma, sigma, sigma, sigma}, interfaces4[3] = {-50.0, -200.0, -600.0};
+  const PetscReal sh[3] = {1e-8, 0.5, 0.02}, sv[3] = {1e-8, 0.25, 0.02}, interfaces3[2] = {0.0, -150.0};
+  const PetscReal points[4][3] = {{400.0, 300.0, -350.0}, {0.0, -5.0, -280.0}, {120.0, -30.0, -281.0}, {-50.0, 60.0, -100.0}};
+  const PetscReal tolWhole[4] = {2e-5, 2e-3, 2e-5, 2e-5}, tolSum[4] = {1e-4, 2e-3, 1e-4, 1e-4};
+  const PetscInt  np = 4, panels     = 4000;
+  PetscReal       tangent[3], length = 0.0, qx[3], qw[3];
+  PetscScalar     E[12], H[12], Eref[12], Href[12];
+  LayeredModel    one, four, three;
+
+  for (int d = 0; d < 3; d++) length += (end[d] - start[d]) * (end[d] - start[d]);
+  length = PetscSqrtReal(length);
+  for (int d = 0; d < 3; d++) tangent[d] = (end[d] - start[d]) / length;
+  PetscCallAbort(PETSC_COMM_SELF, PetscDTGaussQuadrature(3, 0.0, 1.0, qx, qw));
+  PetscCallAbort(PETSC_COMM_SELF, createLayeredModel(1, NULL, s1, s1, &one));
+  PetscCallAbort(PETSC_COMM_SELF, createLayeredModel(4, interfaces4, s4, s4, &four));
+  PetscCallAbort(PETSC_COMM_SELF, createLayeredModel(3, interfaces3, sh, sv, &three));
+
+  /* Whole-space reference: composite Gauss-Legendre of the closed-form dipole field */
+  for (int i = 0; i < 12; i++) Eref[i] = Href[i] = 0.0;
+  for (PetscInt k = 0; k < panels; k++)
+    for (int g = 0; g < 3; g++) {
+      const PetscReal s = length * ((PetscReal)k + qx[g]) / panels;
+      PetscReal       xs[3], p[3];
+      for (int d = 0; d < 3; d++) {
+        xs[d] = start[d] + s * tangent[d];
+        p[d]  = current * length * qw[g] / panels * tangent[d];
+      }
+      for (PetscInt q = 0; q < np; q++) {
+        PetscScalar Eq[3], Hq[3];
+        wholeSpace(sigma, freq, xs, p, points[q], Eq, Hq);
+        for (int d = 0; d < 3; d++) {
+          Eref[3 * q + d] += Eq[d];
+          Href[3 * q + d] += Hq[d];
+        }
+      }
+    }
+  for (int m = 0; m < 2; m++) {
+    PetscCallAbort(PETSC_COMM_SELF, evaluateLayeredWire(m ? &four : &one, freq, start, end, current, np, &points[0][0], NULL, E, H));
+    for (PetscInt q = 0; q < np; q++) {
+      const PetscReal eE = relativeError(&E[3 * q], &Eref[3 * q]), eH = relativeError(&H[3 * q], &Href[3 * q]);
+      PT_CHECK(eE < tolWhole[q], "[wire, %d layer(s)] point %d: E relative error %.3e against the whole space", m ? 4 : 1, (int)q, eE);
+      PT_CHECK(eH < tolWhole[q], "[wire, %d layer(s)] point %d: H relative error %.3e against the whole space", m ? 4 : 1, (int)q, eH);
+    }
+  }
+
+  /* Layered model: fine sum of layered dipoles */
+  for (int i = 0; i < 12; i++) Eref[i] = Href[i] = 0.0;
+  for (PetscInt k = 0; k < panels; k++)
+    for (int g = 0; g < 3; g++) {
+      const PetscReal s = length * ((PetscReal)k + qx[g]) / panels;
+      PetscReal       xs[3], p[3];
+      PetscScalar     Eq[12], Hq[12];
+      for (int d = 0; d < 3; d++) {
+        xs[d] = start[d] + s * tangent[d];
+        p[d]  = current * length * qw[g] / panels * tangent[d];
+      }
+      dipoleFields(&three, freq, xs, p, np, &points[0][0], Eq, Hq);
+      for (int i = 0; i < 12; i++) {
+        Eref[i] += Eq[i];
+        Href[i] += Hq[i];
+      }
+    }
+  PetscCallAbort(PETSC_COMM_SELF, evaluateLayeredWire(&three, freq, start, end, current, np, &points[0][0], NULL, E, H));
+  for (PetscInt q = 0; q < np; q++) {
+    const PetscReal eE = relativeError(&E[3 * q], &Eref[3 * q]), eH = relativeError(&H[3 * q], &Href[3 * q]);
+    PT_CHECK(eE < tolSum[q], "[wire, 3 layers] point %d: E relative error %.3e against the dipole sum", (int)q, eE);
+    PT_CHECK(eH < tolSum[q], "[wire, 3 layers] point %d: H relative error %.3e against the dipole sum", (int)q, eH);
+  }
+
+  PetscCallAbort(PETSC_COMM_SELF, destroyLayeredModel(&three));
+  PetscCallAbort(PETSC_COMM_SELF, destroyLayeredModel(&four));
+  PetscCallAbort(PETSC_COMM_SELF, destroyLayeredModel(&one));
+}
+
+/**
  * @brief Runs the layered dipole checks and reports the number of failures.
  *
  * @param[in] argc  Argument count.
@@ -279,6 +365,7 @@ int main(int argc, char **argv) {
   check_reciprocity();
   check_find_layer();
   check_interface_side();
+  check_wire();
 
   int rc = pt_report("test_csem_layered");
   PetscCall(PetscFinalize());

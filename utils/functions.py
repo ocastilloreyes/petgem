@@ -8,10 +8,19 @@ from petsc4py import PETSc
 
 
 # Kernel names, identical to the binaries and to the petgem subcommands.
-KERNELS = ("fm.csem", "im.csem", "fm.mt", "fm.tdcsem")
+KERNELS = ("fm.csem", "im.csem", "fm.mt", "im.mt", "fm.tdcsem")
 
 # Data components fitted by im.csem (Zij = Ei / Hj), as in -im_data_components.
 DATA_COMPONENTS = ("Ex", "Ey", "Ez", "Hx", "Hy", "Hz", "Zxx", "Zxy", "Zyx", "Zyy")
+
+# Transfer functions fitted by im.mt, as in -im_mt_components; /observed/<name>_error
+# holds the standard error of <name>.
+MT_DATA_COMPONENTS = ("Zxx", "Zxy", "Zyx", "Zyy", "Tzx", "Tzy")
+
+# CSEM source kinds: the code of /sources/type and the names of the optional
+# last token of a source row.
+SOURCE_TYPES = {"electric": 0, "magnetic": 1, "wire": 2}
+SOURCE_TYPE_ALIASES = {"e": "electric", "m": "magnetic", "w": "wire"}
 
 
 def checkMode(mode):
@@ -33,9 +42,9 @@ def parsePreprocessingArgs():
     parser.add_argument("-mode",              choices=KERNELS,
                         default="fm.csem",
                         help="Kernel the bundle is for: 'fm.csem' (CSEM forward), "
-                             "'im.csem' (CSEM inverse), 'fm.mt' (MT forward) or "
-                             "'fm.tdcsem' (time-domain CSEM forward). "
-                             "Default: fm.csem")
+                             "'im.csem' (CSEM inverse), 'fm.mt' (MT forward), "
+                             "'im.mt' (MT inverse) or 'fm.tdcsem' (time-domain "
+                             "CSEM forward). Default: fm.csem")
     parser.add_argument("-order",              type=int, required=True, dest="order",
                         help="Polynomial order (1..6), stored in the bundle as /order")
     parser.add_argument("-case_dir",          type=str, required=True,
@@ -53,7 +62,8 @@ def parsePreprocessingArgs():
                              "'freq x y z current length dip azimuth', or a "
                              "frequency line followed by 7-field rows. With -mode "
                              "fm.tdcsem: 7 fields per row 'x y z current length dip "
-                             "azimuth'. Required with -mode fm.csem and fm.tdcsem, "
+                             "azimuth'. An optional last column 'transmitter' (1-based) "
+                             "sums the dipoles of a transmitter into one right-hand side. Required with -mode fm.csem and fm.tdcsem, "
                              "rejected otherwise.")
     parser.add_argument("-im_source_filename", type=str, default=None,
                         help="Multi-frequency sources text file inside case_dir, "
@@ -63,19 +73,22 @@ def parsePreprocessingArgs():
                              "Embedded into the bundle under /sources/*.")
     parser.add_argument("-observed_filename", type=str, nargs="+", default=None,
                         help="Observed-data file(s) inside case_dir, required when "
-                             "-mode im.csem. Each entry is 'file' or "
+                             "-mode im.csem or im.mt. Each entry is 'file' or "
                              "'component:file' (component one of "
-                             f"{', '.join(DATA_COMPONENTS)}). Each HDF5 file "
-                             "holds /<component> [N_freq, N_recv] complex128 "
-                             "({r,i} compound) datasets, all of them read unless "
-                             "a component is given, and /frequencies [N_freq] "
-                             "(Hz). NaN marks a missing datum. Embedded into "
-                             "the bundle under /observed/<component>.")
+                             f"{', '.join(DATA_COMPONENTS)} for im.csem, "
+                             f"{', '.join(MT_DATA_COMPONENTS)} for im.mt). Each "
+                             "HDF5 file holds /<component> [N_freq, N_recv] "
+                             "complex128 ({r,i} compound) datasets, all of them "
+                             "read unless a component is given, and /frequencies "
+                             "[N_freq] (Hz). NaN marks a missing datum. For "
+                             "im.mt, /<component>_error [N_freq, N_recv] float64 "
+                             "standard errors are read when present. Embedded "
+                             "into the bundle under /observed/<component>.")
     parser.add_argument("-mt_frequency_filename", type=str, default=None,
                         help="MT frequency text file inside case_dir, required "
-                             "when -mode fm.mt. Format: one frequency (Hz); '#' "
-                             "comments allowed. Embedded into the bundle under "
-                             "/mt/freq.")
+                             "when -mode fm.mt or im.mt. Format: frequencies (Hz), "
+                             "one for fm.mt, one or more for im.mt; '#' comments "
+                             "allowed. Embedded into the bundle under /mt/freq.")
     parser.add_argument("-tdcsem_waveform_filename", type=str, default=None,
                         help="Source waveform text file inside case_dir, required "
                              "when -mode fm.tdcsem. Format: two columns 't s(t)', "
@@ -103,7 +116,7 @@ def parsePreprocessingArgs():
                              "selects -csem_formulation secondary.")
     parser.add_argument("-error_level", type=float, default=None,
                         help="Amplitude-relative noise level written to the "
-                             "bundle's /observed @error_level (inverse mode). "
+                             "bundle's /observed @error_level (-mode im.csem). "
                              "Overrides the attribute of the observed-data file. "
                              "If neither is set, the kernel default applies "
                              "(overridable later with -im_error_level).")
@@ -265,71 +278,173 @@ def createDM(numDimensions, cells, coords, dm_view=False):
     return plex
 
 
+def _sourceType(token, path):
+    """CsemSourceType code of a source-type token (electric, magnetic, wire or e, m, w)."""
+    name = SOURCE_TYPE_ALIASES.get(token.lower(), token.lower())
+    if name not in SOURCE_TYPES:
+        raise ValueError(f"{path}: unknown source type {token!r} (electric, magnetic, wire)")
+    return SOURCE_TYPES[name]
+
+
+def _splitTypeTokens(lines, path):
+    """Split the optional non-numeric last token of each row; returns (rows, types or None)."""
+    def numeric(tok):
+        try:
+            float(tok)
+            return True
+        except ValueError:
+            return False
+    typed = [bool(toks) and not numeric(toks[-1]) for toks in lines]
+    if not any(typed):
+        return lines, None
+    if not all(typed):
+        raise ValueError(f"{path}: the source type must be given on every row or on none")
+    return [toks[:-1] for toks in lines], [_sourceType(toks[-1], path) for toks in lines]
+
+
+def _withTypes(rows, types, path):
+    """Append the transmitter (row number when absent) and type columns: (N, 10)."""
+    if types is None:
+        return rows
+    if rows.shape[1] == 8:
+        rows = np.column_stack([rows, np.arange(1, rows.shape[0] + 1, dtype=float)])
+    return np.column_stack([rows, np.asarray(types, dtype=float)])
+
+
 def readSourcesText(path):
     """Parse a transmitter file into a unified ``(N, 8)`` array with columns
-    ``freq x y z current length dip azimuth`` (one row per transmitter).
+    ``freq x y z current length dip azimuth`` (one row per record), ``(N, 9)``
+    when every row ends with a 1-based ``transmitter`` id, or ``(N, 10)`` with
+    the ``transmitter`` and ``type`` columns when every row ends with a source
+    type token.
 
     Two on-disk layouts are accepted (auto-detected), so a single canonical
     representation feeds both forward and inverse preprocessing:
 
     1. **8-field** (canonical) - frequency on every row::
 
-           freq x y z current length dip azimuth
+           freq x y z current length dip azimuth [transmitter] [type]
            ...
 
     2. **Legacy forward** - a lone frequency line followed by 7-field rows::
 
            <freq>
-           x y z current length dip azimuth
+           x y z current length dip azimuth [transmitter] [type]
            ...
 
-       parsed into the same ``(N, 8)`` shape with that frequency on each row.
+       parsed into the same shape with that frequency on each row.
 
-    Forward modeling uses a single (repeated) frequency with one or more
-    transmitters; inverse modeling carries one row per (frequency, dipole).
+    The type token is ``electric`` (``e``, default), ``magnetic`` (``m``: a
+    magnetic dipole whose ``length`` is the effective area in m^2) or ``wire``
+    (``w``: a straight segment of length ``length`` along (dip, azimuth)
+    centered at (x, y, z), integrated exactly by the kernels). Forward modeling
+    uses a single (repeated) frequency with one or more transmitters; inverse
+    modeling carries one row per (frequency, record). The transmitter column
+    groups records into transmitters (a wire or a loop made of segments);
+    records with the same id share one right-hand side.
     """
     data_lines = _readTokens(path)
     if not data_lines:
         raise ValueError(f"{path}: no source rows found")
+    legacy = len(data_lines[0]) == 1
+    body, types = _splitTypeTokens(data_lines[1:] if legacy else data_lines, path)
 
-    widths = {len(toks) for toks in data_lines}
-    if widths == {8}:
-        rows = [[float(tok) for tok in toks] for toks in data_lines]
-    elif data_lines[0] and len(data_lines[0]) == 1:
+    widths = {len(toks) for toks in body}
+    if not legacy and widths in ({8}, {9}):
+        rows = [[float(tok) for tok in toks] for toks in body]
+    elif legacy:
         # Legacy: first line is the scalar frequency, rest are 7-field rows.
         freq = float(data_lines[0][0])
         rows = []
-        for toks in data_lines[1:]:
-            if len(toks) != 7:
+        for toks in body:
+            if len(toks) not in (7, 8):
                 raise ValueError(
                     f"{path}: legacy format expects 7 fields per source row "
-                    f"(x y z current length dip azimuth), got {len(toks)}: {toks}")
+                    f"(x y z current length dip azimuth [transmitter] [type]), got {len(toks)}: {toks}")
             rows.append([freq] + [float(tok) for tok in toks])
         if not rows:
             raise ValueError(f"{path}: frequency line but no source rows")
+        if len({len(row) for row in rows}) != 1:
+            raise ValueError(f"{path}: the transmitter column must be given on every row or on none")
     else:
         raise ValueError(
             f"{path}: unrecognized source format - use 8 fields per row "
-            f"(freq x y z current length dip azimuth) or a legacy "
+            f"(freq x y z current length dip azimuth [transmitter] [type]) or a legacy "
             f"<freq> header followed by 7-field rows; got column widths {widths}")
-    return np.asarray(rows, dtype=float)
+    rows = np.asarray(rows, dtype=float)
+    if rows.shape[1] == 9:
+        checkTransmitterColumn(rows[:, 8], path)
+    return _withTypes(rows, types, path)
 
 
-def readObservedData(path, component=None):
+def wireSourceRows(vertices, current=1.0, freq=0.0, transmitter=1, closed=False):
+    """Wire records of a polyline, one per straight segment.
+
+    Parameters
+    ----------
+    vertices : array_like (N, 3)
+        Polyline vertices (m, z up), in the direction of the current.
+    current : float
+        Current (A).
+    freq : float
+        Frequency of every row (Hz; 0 for fm.tdcsem).
+    transmitter : int
+        1-based transmitter id of every row.
+    closed : bool
+        Add the segment from the last vertex back to the first (a loop).
+
+    Returns
+    -------
+    ndarray (M, 10)
+        Rows ``freq x y z current length dip azimuth transmitter type`` with
+        (x, y, z) the segment center, (dip, azimuth) in degrees and type 2
+        (wire), for :func:`writePetgemInputFile`.
+    """
+    v = np.asarray(vertices, dtype=float).reshape(-1, 3)
+    if closed:
+        v = np.vstack([v, v[:1]])
+    a, b = v[:-1], v[1:]
+    d = b - a
+    length = np.linalg.norm(d, axis=1)
+    if np.any(length <= 0.0):
+        raise ValueError("wireSourceRows: repeated vertices")
+    dip = np.degrees(np.arcsin(np.clip(d[:, 2] / length, -1.0, 1.0)))
+    azimuth = np.degrees(np.arctan2(d[:, 1], d[:, 0]))
+    n = length.size
+    return np.column_stack([np.full(n, float(freq)), 0.5 * (a + b), np.full(n, float(current)), length, dip, azimuth,
+                            np.full(n, float(transmitter)), np.full(n, float(SOURCE_TYPES["wire"]))])
+
+
+def checkTransmitterColumn(transmitter, path):
+    """Check the 1-based transmitter column of a source table.
+
+    The ids must be integers that cover 1 .. T; the dipoles of a transmitter
+    are summed into one right-hand side by the forward kernels.
+    """
+    t = np.asarray(transmitter, dtype=float)
+    if np.any(t != np.round(t)) or np.any(t < 1):
+        raise ValueError(f"{path}: transmitter ids must be integers >= 1")
+    ids = np.unique(t.astype(int))
+    if not np.array_equal(ids, np.arange(1, ids.size + 1)):
+        raise ValueError(f"{path}: transmitter ids must cover 1 .. {ids.max()} without gaps, got {ids.tolist()}")
+
+
+def readObservedData(path, component=None, components=DATA_COMPONENTS):
     """Read an observed-data HDF5 file.
 
     Written by utils/make_observed.py or utils/convert_observed.py. Returns
     (data, frequencies, error_level): data maps each component name of
-    :data:`DATA_COMPONENTS` found at the file root (only `component` when
-    given) to its [N_freq, N_recv] complex128 ndarray, frequencies is the
-    [N_freq] /frequencies dataset (Hz), and error_level is the
-    amplitude-relative noise level (None if the file has no `error_level`
-    attribute).  The compound HDF5 type {r: float64, i: float64} is
-    materialized as complex128 by h5py.
+    `components` (:data:`DATA_COMPONENTS` or :data:`MT_DATA_COMPONENTS`)
+    found at the file root (only `component` when given) to its
+    [N_freq, N_recv] complex128 ndarray, frequencies is the [N_freq]
+    /frequencies dataset (Hz), and error_level is the amplitude-relative
+    noise level (None if the file has no `error_level` attribute).  The
+    compound HDF5 type {r: float64, i: float64} is materialized as
+    complex128 by h5py.
     """
     if not h5py.is_hdf5(path):
         raise ValueError(f"{path}: not an HDF5 file (text data: see utils/convert_observed.py)")
-    names = (component,) if component else DATA_COMPONENTS
+    names = (component,) if component else components
     data = {}
     with h5py.File(path, "r") as f:
         for name in names:
@@ -357,38 +472,55 @@ def readObservedData(path, component=None):
     return data, frequencies, error_level
 
 
+def readObservedErrors(path, names):
+    """Read the /<name>_error standard errors of an observed-data HDF5 file.
+
+    Returns a dict mapping each name of `names` with a /<name>_error dataset
+    to its float64 ndarray.
+    """
+    errors = {}
+    with h5py.File(path, "r") as f:
+        for name in names:
+            key = f"{name}_error"
+            if key in f:
+                values = np.asarray(f[key])
+                if np.iscomplexobj(values):
+                    raise ValueError(f"{path}: /{key} must be real (float64), got {values.dtype}")
+                errors[name] = values.astype(float)
+    return errors
+
+
 def checkObservedFrequencies(path, frequencies, source_frequencies):
     """Check that the rows of an observed-data file match the inversion sources.
 
-    Row k of the file must hold the frequency of row k of the sources, to a
-    relative tolerance of 1e-6.
+    Row k of the file must hold the frequency of source entry k
+    (:func:`sourceEntries`), to a relative tolerance of 1e-6.
     """
     if frequencies.shape != source_frequencies.shape:
         raise ValueError(f"{path}: {frequencies.size} frequencies, "
-                         f"{source_frequencies.size} source rows")
+                         f"{source_frequencies.size} source entries")
     if not np.allclose(frequencies, source_frequencies, rtol=1e-6, atol=0.0):
         k = int(np.argmax(~np.isclose(frequencies, source_frequencies, rtol=1e-6, atol=0.0)))
         raise ValueError(f"{path}: row {k} holds {frequencies[k]} Hz, "
-                         f"source row {k} holds {source_frequencies[k]} Hz")
+                         f"source entry {k} holds {source_frequencies[k]} Hz")
 
 
-def parseObservedSpec(spec):
+def parseObservedSpec(spec, components=DATA_COMPONENTS):
     """Split an observed-data entry 'component:file' into (component, file).
 
-    The component is matched case-insensitively against
-    :data:`DATA_COMPONENTS`; an entry without a known prefix gives
-    (None, spec).
+    The component is matched case-insensitively against `components`; an
+    entry without a known prefix gives (None, spec).
     """
     head, sep, tail = spec.partition(":")
     if sep:
-        for name in DATA_COMPONENTS:
+        for name in components:
             if head.lower() == name.lower():
                 return name, tail
     return None, spec
 
 
 def writeInversionPayload(filename, observed,
-                          error_level=None, fixed_materials=()):
+                          error_level=None, fixed_materials=(), errors=None):
     """Append the inverse-only payload to an existing PETGEM bundle.
 
     Called after writePetgemInputFile, which already wrote the unified
@@ -398,6 +530,7 @@ def writeInversionPayload(filename, observed,
 
     Bundle additions:
         /observed/<component>                 (HDF5 compound complex128, one per component)
+        /observed/<component>_error           (float64 standard errors, one per entry of errors)
         /observed @error_level                (HDF5 group attribute, float64; omitted if None)
         /im_meta/fixed_materials             (int32[], 0-based material ids; omitted if empty)
 
@@ -417,6 +550,8 @@ def writeInversionPayload(filename, observed,
         int32 dataset under /im_meta/fixed_materials; consumed by the
         C kernel (overridable with -im_fixed_materials).  Skipped when
         empty.
+    errors : dict of str to ndarray (N_freq, N_recv), float, or None
+        Standard errors of observed components (im.mt).
     """
     fixed_arr = np.asarray(sorted(set(int(i) for i in fixed_materials)),
                            dtype=np.int32)
@@ -431,6 +566,8 @@ def writeInversionPayload(filename, observed,
         # loadObservedData reads via the raw H5 API.
         for name, values in observed.items():
             obs.create_dataset(name, data=np.asarray(values, dtype=np.complex128))
+        for name, values in (errors or {}).items():
+            obs.create_dataset(f"{name}_error", data=np.asarray(values, dtype=float))
         if error_level is not None:
             obs.attrs["error_level"] = float(error_level)
 
@@ -447,23 +584,70 @@ def readMtFrequencyText(path):
     return values[0]
 
 
+def readMtFrequenciesText(path):
+    """Read the MT frequencies (Hz) from a text file: one or more values, '#' comments allowed."""
+    values = np.array([float(tok) for toks in _readTokens(path, commas=True) for tok in toks])
+    if values.size == 0 or np.any(values <= 0.0):
+        raise ValueError(f"{path}: expected one or more positive frequencies (Hz), got {values.tolist()}")
+    return values
+
+
 def readTdSourcesText(path):
     """Parse a time-domain transmitter file into an ``(N, 8)`` array.
 
-    One row per transmitter with 7 fields ``x y z current length dip azimuth``;
-    the frequency column of the result is 0.
+    One row per record with 7 fields ``x y z current length dip azimuth``, an
+    optional 1-based ``transmitter`` id (``(N, 9)`` result) and an optional
+    source type token (``(N, 10)`` result, see :func:`readSourcesText`); the
+    frequency column of the result is 0.
     """
     data_lines = _readTokens(path)
     if not data_lines:
         raise ValueError(f"{path}: no source rows found")
+    body, types = _splitTypeTokens(data_lines, path)
     rows = []
-    for toks in data_lines:
-        if len(toks) != 7:
+    for toks in body:
+        if len(toks) not in (7, 8):
             raise ValueError(
                 f"{path}: expected 7 fields per source row "
-                f"(x y z current length dip azimuth), got {len(toks)}: {toks}")
+                f"(x y z current length dip azimuth [transmitter] [type]), got {len(toks)}: {toks}")
         rows.append([0.0] + [float(tok) for tok in toks])
-    return np.asarray(rows, dtype=float)
+    if len({len(row) for row in rows}) != 1:
+        raise ValueError(f"{path}: the transmitter column must be given on every row or on none")
+    rows = np.asarray(rows, dtype=float)
+    if rows.shape[1] == 9:
+        checkTransmitterColumn(rows[:, 8], path)
+    return _withTypes(rows, types, path)
+
+
+def _printTransmitters(sources8):
+    """Print the number of transmitters and records of a source table."""
+    if sources8.shape[1] >= 9:
+        print(f"  Transmitters            : {int(sources8[:, 8].max())}")
+        print(f"  Records                 : {sources8.shape[0]}")
+    else:
+        print(f"  Transmitters            : {sources8.shape[0]}")
+    if sources8.shape[1] == 10:
+        names = {code: name for name, code in SOURCE_TYPES.items()}
+        kinds, counts = np.unique(sources8[:, 9].astype(int), return_counts=True)
+        print("  Source types            : " + ", ".join(f"{c} {names[k]}" for k, c in zip(kinds, counts)))
+
+
+def sourceEntries(sources8):
+    """(frequency, transmitter) entries of an im.csem source table.
+
+    Returns ``(entry, frequencies)``: the 0-based entry of each row and the
+    frequency of each entry, entries in order of first appearance (the order
+    of the rows of the observed data, as in the im.csem kernel).
+    """
+    s = np.asarray(sources8, dtype=float)
+    tx = s[:, 8] if s.shape[1] >= 9 else np.arange(1, s.shape[0] + 1, dtype=float)
+    keys, entry = {}, np.empty(s.shape[0], dtype=int)
+    for i, key in enumerate(zip(s[:, 0], tx)):
+        entry[i] = keys.setdefault(key, len(keys))
+    frequencies = np.empty(len(keys))
+    for (f, _), e in keys.items():
+        frequencies[e] = f
+    return entry, frequencies
 
 
 def readTdWaveformText(path):
@@ -492,10 +676,13 @@ def writeTdPayload(filename, time, waveform):
 
 
 def writeMtPayload(filename, frequency):
-    """Append the MT payload (/mt/freq) to an existing PETGEM input bundle."""
+    """Append the MT payload (/mt/freq) to an existing PETGEM input bundle.
+
+    `frequency` is one frequency (fm.mt) or an array of them (im.mt), in Hz.
+    """
     viewer = PETSc.ViewerHDF5().create(filename, "a")
     viewer.pushGroup("/mt")
-    _writeArrayAsVec(viewer, np.array([frequency], dtype=float), "freq")
+    _writeArrayAsVec(viewer, np.atleast_1d(np.asarray(frequency, dtype=float)), "freq")
     viewer.popGroup()
     viewer.destroy()
 
@@ -579,6 +766,8 @@ def writePetgemInputFile(plex, conductivity, materials_id,
       /receivers           Vec, length 3*N_recv, layout [x0 y0 z0 x1 y1 z1 ...]
       /order               Vec, length 1
       /sources/...         one entry per row of `sources8`; skipped when None
+      /sources/transmitter 0-based transmitter of each record (9- or 10-column `sources8`)
+      /sources/type        source type code of each record (10-column `sources8`)
 
     Inverse and MT bundles are completed afterwards by
     :func:`writeInversionPayload` and :func:`writeMtPayload`.
@@ -589,8 +778,10 @@ def writePetgemInputFile(plex, conductivity, materials_id,
     conductivity  : ndarray (num_cells, dim) - sigma_x, sigma_y, sigma_z per cell
     materials_id  : ndarray (num_cells,)     - integer material id per cell
     receivers_arr : ndarray (num_recv, 3)    - receiver positions
-    sources8      : ndarray (num_src, 8) or None - one transmitter per row,
-                    columns freq x y z current length dip azimuth. Forward uses
+    sources8      : ndarray (num_src, 8, 9 or 10) or None - one record per row,
+                    columns freq x y z current length dip azimuth [transmitter]
+                    [type], transmitter 1-based, type a :data:`SOURCE_TYPES`
+                    code. Forward uses
                     one (repeated) frequency with one or more transmitters;
                     inverse carries one row per (frequency, dipole). None skips
                     the /sources group.
@@ -641,10 +832,11 @@ def writePetgemInputFile(plex, conductivity, materials_id,
     # frequency is stored per entry (forward repeats a single frequency).
     if sources8 is not None:
         s = np.asarray(sources8, dtype=float)
-        if s.ndim != 2 or s.shape[1] != 8:
+        if s.ndim != 2 or s.shape[1] not in (8, 9, 10):
             raise ValueError(
                 f"sources8 must be (N, 8) [freq x y z current length dip "
-                f"azimuth], got shape {s.shape}")
+                f"azimuth], (N, 9) with a transmitter column or (N, 10) with "
+                f"transmitter and type columns, got shape {s.shape}")
         viewer.pushGroup("/sources")
         _writeArrayAsVec(viewer, s[:, 0],               "freq")
         _writeArrayAsVec(viewer, s[:, 1:4].reshape(-1), "position")
@@ -652,6 +844,10 @@ def writePetgemInputFile(plex, conductivity, materials_id,
         _writeArrayAsVec(viewer, s[:, 5],               "length")
         _writeArrayAsVec(viewer, s[:, 6],               "dipAngle")
         _writeArrayAsVec(viewer, s[:, 7],               "azimuthAngle")
+        if s.shape[1] >= 9:
+            _writeArrayAsVec(viewer, s[:, 8] - 1.0,     "transmitter")
+        if s.shape[1] == 10:
+            _writeArrayAsVec(viewer, s[:, 9],           "type")
         viewer.popGroup()
 
     viewer.destroy()
@@ -687,18 +883,18 @@ _SOLVER_BLOCK = {
     "fm.csem": _ITERATIVE_SOLVER_BLOCK,
     "im.csem": _ITERATIVE_SOLVER_BLOCK + "-ksp_rtol 1.0e-10\n",
     "fm.mt":   _DIRECT_SOLVER_BLOCK,
+    "im.mt":   _DIRECT_SOLVER_BLOCK,
     "fm.tdcsem": _DIRECT_SOLVER_BLOCK.replace("-pc_type lu", "-pc_type cholesky") + "-mat_mumps_icntl_20 10\n",
 }
 
-# Inversion tuning block (im.csem only). Every option is -im_*, matching the
-# im.csem kernel and the ImParams struct.
+# Inversion tuning block (im.csem and im.mt). Every option is -im_*, matching
+# the inverse kernels and the ImParams struct.
 # -im_error_level and -im_fixed_materials are left out: they come from the
 # bundle (/observed @error_level, /im_meta/fixed_materials).
 _IM_TUNING_BLOCK = (
     "-im_max_iter                150\n"
     "-im_lbfgs_memory            2\n"
     "-im_lambda                  0.1\n"
-    "-im_diag_weight             0.0\n"
     "-im_gtol                    1.0e-5\n"
     "-im_rms_tol                 1.05\n"
     "-im_snapshot_interval       1\n"
@@ -710,15 +906,15 @@ def writeParamsFile(mode, output_dir, output_filename, input_filename,
     """Emit the PETSc options file for any kernel.
 
     The mode selects the solver block (BDDC for ``fm.csem`` and ``im.csem``,
-    MUMPS LU for ``fm.mt``, MUMPS Cholesky with distributed right-hand sides
-    for ``fm.tdcsem``), for ``im.csem`` adds the inversion block and for
-    ``fm.tdcsem`` the final time. The
+    MUMPS LU for ``fm.mt`` and ``im.mt``, MUMPS Cholesky with distributed
+    right-hand sides for ``fm.tdcsem``), for ``im.csem`` and ``im.mt`` adds
+    the inversion block and for ``fm.tdcsem`` the final time. The
     polynomial order is not written: the kernels read ``/order`` from the
     bundle.
 
     Parameters
     ----------
-    mode : {'fm.csem', 'im.csem', 'fm.mt', 'fm.tdcsem'}
+    mode : {'fm.csem', 'im.csem', 'fm.mt', 'im.mt', 'fm.tdcsem'}
         Kernel name (see KERNELS).
     output_dir : str
         Case/output directory; also where the params file is written.
@@ -741,7 +937,7 @@ def writeParamsFile(mode, output_dir, output_filename, input_filename,
     content = (
         f"-input_filename {output_dir}/{input_filename}\n"
         + _SOLVER_BLOCK[mode]
-        + (_IM_TUNING_BLOCK if mode == "im.csem" else "")
+        + (_IM_TUNING_BLOCK if mode in ("im.csem", "im.mt") else "")
         + (f"-tdcsem_t_end {tdcsem_t_end!r}\n" if mode == "fm.tdcsem" else "")
         + (f"-csem_formulation {formulation}\n" if formulation is not None else "")
         + f"-output_dir {output_dir}/\n"
@@ -812,6 +1008,7 @@ _MODE_INPUTS = {
     "fm.csem": {"source_filename"},
     "im.csem": {"im_source_filename", "observed_filename"},
     "fm.mt":   {"mt_frequency_filename"},
+    "im.mt":   {"mt_frequency_filename", "observed_filename"},
     "fm.tdcsem": {"source_filename", "tdcsem_waveform_filename"},
 }
 
@@ -820,6 +1017,7 @@ _MODE_OPTIONAL_INPUTS = {
     "fm.csem": {"background_layers_file", "background_sigma_file"},
     "im.csem": {"background_layers_file", "background_sigma_file"},
     "fm.mt":   set(),
+    "im.mt":   set(),
     "fm.tdcsem": set(),
 }
 
@@ -847,7 +1045,7 @@ def runPreprocessing(*, mode, order, case_dir,
 
     Parameters
     ----------
-    mode : {'fm.csem', 'im.csem', 'fm.mt', 'fm.tdcsem'}
+    mode : {'fm.csem', 'im.csem', 'fm.mt', 'im.mt', 'fm.tdcsem'}
         Kernel the bundle is for.
     order : int
         Polynomial order, stored as ``/order``. It also sets the output stem
@@ -862,20 +1060,23 @@ def runPreprocessing(*, mode, order, case_dir,
     sigma_x, sigma_y, sigma_z : array_like
         Per-material conductivity, indexed by 0-based material id.
     fixed_materials : iterable of int
-        Material ids held fixed by the inversion (``im.csem`` only).
+        Material ids held fixed by the inversion (``im.csem`` and ``im.mt``).
     input_filename, params_filename : str
         Names of the bundle and the parameter file to write.
     im_source_filename : str or None
-        Multi-frequency sources, one row per (frequency, dipole)
-        (``im.csem`` only).
+        Multi-frequency sources, one row per (frequency, record); the rows of
+        one frequency and transmitter form one entry, the row of the observed
+        data at that position (:func:`sourceEntries`) (``im.csem`` only).
     observed_filename : str, list of str or None
         Observed-data HDF5 files, entries ``file`` or ``component:file``
-        (``im.csem`` only).
+        (``im.csem`` and ``im.mt``; for ``im.mt`` the /<component>_error
+        standard errors are embedded too).
     error_level : float or None
         Relative noise level; overrides the one stored in an HDF5
         observed-data file.
     mt_frequency_filename : str or None
-        MT frequency file (``fm.mt`` only).
+        MT frequency file: one frequency (``fm.mt``) or one or more
+        (``im.mt``).
     tdcsem_waveform_filename : str or None
         Source waveform ``t s(t)`` (``fm.tdcsem`` only).
     tdcsem_t_end : float or None
@@ -917,6 +1118,9 @@ def runPreprocessing(*, mode, order, case_dir,
     for name, value in optional.items():
         if name not in _MODE_OPTIONAL_INPUTS[mode] and value is not None:
             raise ValueError(f"runPreprocessing: -{name} is not valid with mode='{mode}'")
+    if mode == "im.mt" and error_level is not None:
+        raise ValueError("runPreprocessing: -error_level is not valid with mode='im.mt' "
+                         "(standard errors: /<component>_error and the kernel's -im_mt_error_floor_*)")
     if (mode == "fm.tdcsem") != (tdcsem_t_end is not None):
         raise ValueError("runPreprocessing: -tdcsem_t_end is required with mode='fm.tdcsem' "
                          "and not valid otherwise")
@@ -941,7 +1145,8 @@ def runPreprocessing(*, mode, order, case_dir,
     input_im_sources_filename   = inCase(im_source_filename)
     if isinstance(observed_filename, str):
         observed_filename = [observed_filename]
-    observed_specs = [parseObservedSpec(spec) for spec in (observed_filename or [])]
+    observed_components = MT_DATA_COMPONENTS if mode == "im.mt" else DATA_COMPONENTS
+    observed_specs = [parseObservedSpec(spec, observed_components) for spec in (observed_filename or [])]
     observed_specs = [(comp, inCase(path)) for comp, path in observed_specs]
     input_mt_frequency_filename = inCase(mt_frequency_filename)
     input_td_waveform_filename  = inCase(tdcsem_waveform_filename)
@@ -960,10 +1165,11 @@ def runPreprocessing(*, mode, order, case_dir,
         print(f"  Sources file           : {input_sources_filename}")
     if mode == "fm.tdcsem":
         print(f"  Waveform file          : {input_td_waveform_filename}")
-    if mode == "fm.mt":
+    if mode in ("fm.mt", "im.mt"):
         print(f"  MT frequency file      : {input_mt_frequency_filename}")
     if mode == "im.csem":
         print(f"  IM sources file        : {input_im_sources_filename}")
+    if mode in ("im.csem", "im.mt"):
         for comp, path in observed_specs:
             print(f"  Observed data file     : {path}" + (f"  ({comp})" if comp else ""))
     if input_background_layers:
@@ -988,6 +1194,8 @@ def runPreprocessing(*, mode, order, case_dir,
             _require_input_file(path, "Observed-data file")
     else:
         _require_input_file(input_mt_frequency_filename, "MT frequency file")
+        for _, path in observed_specs:
+            _require_input_file(path, "Observed-data file")
     if input_background_layers:
         _require_input_file(input_background_layers, "Background layers file")
     if input_background_sigma:
@@ -1056,11 +1264,15 @@ def runPreprocessing(*, mode, order, case_dir,
         print("\nReading MT frequency")
         mt_frequency = readMtFrequencyText(input_mt_frequency_filename)
         print(f"  Frequency (Hz)          : {mt_frequency}")
+    elif mode == "im.mt":
+        print("\nReading MT frequencies")
+        mt_frequency = readMtFrequenciesText(input_mt_frequency_filename)
+        print(f"  Frequencies (Hz)        : {mt_frequency.tolist()}")
     elif mode == "fm.tdcsem":
         print("\nReading sources and waveform")
         sources8 = readTdSourcesText(input_sources_filename)
         td_time, td_waveform = readTdWaveformText(input_td_waveform_filename)
-        print(f"  Transmitters            : {sources8.shape[0]}")
+        _printTransmitters(sources8)
         print(f"  Waveform samples        : {td_time.size} ({td_time[0]} .. {td_time[-1]} s)")
         print(f"  Final time (s)          : {tdcsem_t_end}")
     else:
@@ -1068,7 +1280,14 @@ def runPreprocessing(*, mode, order, case_dir,
         print("\nReading sources")
         sources8 = readSourcesText(src_path)
         uniq_freqs = np.unique(sources8[:, 0])
-        print(f"  Transmitters            : {sources8.shape[0]}")
+        _printTransmitters(sources8)
+        if (sources8.shape[1] == 10 and background_layers_file and not background_sigma_file
+                and np.any(sources8[:, 9] == SOURCE_TYPES["magnetic"])):
+            raise ValueError(f"{src_path}: the layered background takes electric dipoles and wires; "
+                             "magnetic dipoles need -background_sigma_file (model primary)")
+        if mode == "im.csem":
+            _, entry_frequencies = sourceEntries(sources8)
+            print(f"  Entries (freq, tx)      : {entry_frequencies.size}")
         print(f"  Frequencies (Hz)        : {uniq_freqs.tolist()}")
         if mode == "fm.csem" and len(uniq_freqs) != 1:
             raise ValueError(
@@ -1102,7 +1321,7 @@ def runPreprocessing(*, mode, order, case_dir,
                          output_filename,
                          cells=cells, coords=coords,
                          output_vtk=output_vtk_filename)
-    if mode == "fm.mt":
+    if mode in ("fm.mt", "im.mt"):
         writeMtPayload(output_filename, mt_frequency)
     if mode == "fm.tdcsem":
         writeTdPayload(output_filename, td_time, td_waveform)
@@ -1112,31 +1331,39 @@ def runPreprocessing(*, mode, order, case_dir,
 
     # 6b. Inverse-only payload: append /observed/<component> and /im_meta.
     # (The sources already live in the unified /sources group above.)
-    if mode == "im.csem":
+    if mode in ("im.csem", "im.mt"):
         print("\nReading observed data")
-        observed, file_error_level = {}, None
+        row_frequencies = entry_frequencies if mode == "im.csem" else mt_frequency
+        observed, observed_errors, file_error_level = {}, {}, None
         for comp, path in observed_specs:
-            data, frequencies, level = readObservedData(path, comp)
-            checkObservedFrequencies(path, frequencies, sources8[:, 0])
+            data, frequencies, level = readObservedData(path, comp, observed_components)
+            checkObservedFrequencies(path, frequencies, row_frequencies)
             for name in data:
                 if name in observed:
                     raise ValueError(f"Observed component {name} given twice ({path})")
             observed.update(data)
+            if mode == "im.mt":
+                observed_errors.update(readObservedErrors(path, data))
             if file_error_level is None:
                 file_error_level = level
             print(f"  Observed source         : {path}  ({', '.join(data)})")
         # -error_level on the CLI overrides the file's attribute.
         observed_error_level = error_level if error_level is not None else file_error_level
+        if mode == "im.mt":
+            observed_error_level = None
         for name, values in observed.items():
             print(f"  Observed {name:<3} shape      : {values.shape}  (N_freq, N_recv)")
-        print(f"  Error level             : "
-              f"{observed_error_level if observed_error_level is not None else '(absent, kernel default)'}")
+        if mode == "im.csem":
+            print(f"  Error level             : "
+                  f"{observed_error_level if observed_error_level is not None else '(absent, kernel default)'}")
+        else:
+            print(f"  Standard errors         : {', '.join(observed_errors) or '(absent, kernel floors)'}")
 
-        n_freq_src = sources8.shape[0]
-        for name, values in observed.items():
+        n_freq_src = row_frequencies.shape[0]
+        for name, values in [*observed.items(), *observed_errors.items()]:
             if values.shape[0] != n_freq_src:
                 raise ValueError(
-                    f"Mismatch between source rows ({n_freq_src}) and "
+                    f"Mismatch between source entries ({n_freq_src}) and "
                     f"observed {name} frequencies ({values.shape[0]})"
                 )
             if values.shape[1] != receivers_arr.shape[0]:
@@ -1150,8 +1377,9 @@ def runPreprocessing(*, mode, order, case_dir,
             print(f"  Fixed material IDs       : {list(fixed_materials)} (from sigmas.txt)")
         writeInversionPayload(output_filename, observed,
                               error_level=observed_error_level,
-                              fixed_materials=fixed_materials)
-        written = ", ".join(f"/observed/{name}" for name in observed)
+                              fixed_materials=fixed_materials,
+                              errors=observed_errors)
+        written = ", ".join(f"/observed/{name}" for name in [*observed, *(f"{n}_error" for n in observed_errors)])
         print(f"  Wrote {written}, /im_meta/fixed_materials "
               f"into {output_filename}")
 
@@ -1185,6 +1413,8 @@ def readBundle(filename):
                   frequency forward case this is the operating frequency
       sources   : (N_src, 8) ndarray, columns =
                   [freq, x, y, z, current, length, dipAngle, azimuthAngle]
+      transmitter : (N_src,) int ndarray of 0-based transmitter ids, or None
+      type        : (N_src,) int ndarray of :data:`SOURCE_TYPES` codes, or None
 
     The mesh and the per-cell model are not returned. MT bundles have no
     ``/sources`` group and cannot be read with this function.
@@ -1202,12 +1432,21 @@ def readBundle(filename):
     dip     = np.real(np.array(readVectorH5(filename, 'dipAngle',     group='/sources'))).reshape(-1)
     az      = np.real(np.array(readVectorH5(filename, 'azimuthAngle', group='/sources'))).reshape(-1)
     sources = np.column_stack([freq, pos, current, length, dip, az])
+    with h5py.File(filename, 'r') as f:
+        has_transmitter = '/sources/transmitter' in f
+        has_type = '/sources/type' in f
+    transmitter = np.rint(np.real(np.array(readVectorH5(filename, 'transmitter', group='/sources')))).reshape(-1).astype(int) \
+        if has_transmitter else None
+    source_type = np.rint(np.real(np.array(readVectorH5(filename, 'type', group='/sources')))).reshape(-1).astype(int) \
+        if has_type else None
 
     return {
         'receivers': receivers,
         'order':      order,
         'frequency': float(freq[0]),
         'sources':   sources,
+        'transmitter': transmitter,
+        'type':      source_type,
     }
 
 
@@ -1326,6 +1565,33 @@ def readTdResponses(filename, source=1):
             a = np.asarray(f[f"{src_group}/fields/{name}"])
             out[name] = a[..., 0] if a.ndim == 3 else a
         out['source']     = {key: _decodeH5Attr(value) for key, value in f[src_group].attrs.items()}
+        out['provenance'] = {key: _decodeH5Attr(value) for key, value in f.attrs.items()}
+    return out
+
+
+def readMtResponses(filename):
+    """Read the transfer functions of an ``fm.mt`` output file.
+
+    Returns a dict with ``frequency`` (Hz), the impedance ``Zxx, Zxy, Zyx,
+    Zyy`` and the tipper ``Tzx, Tzy`` as complex (N_recv,) arrays (the names
+    of :data:`MT_DATA_COMPONENTS`), and the ``provenance`` attributes.
+    """
+    import h5py
+
+    def _complex(dataset):
+        a = np.asarray(dataset)
+        return a[:, 0] + 1j * a[:, 1] if a.ndim == 2 else a.astype(np.complex128)
+
+    out = {}
+    with h5py.File(filename, 'r') as f:
+        for group in ('impedance', 'tipper'):
+            if group not in f:
+                raise KeyError(f"{filename}: missing group /{group} (not an fm.mt output)")
+        for name in MT_DATA_COMPONENTS[:4]:
+            out[name] = _complex(f['impedance'][name[1:].lower()])
+        for name in MT_DATA_COMPONENTS[4:]:
+            out[name] = _complex(f['tipper'][name[2:].lower()])
+        out['frequency'] = float(np.ravel(f.attrs['frequency'])[0])
         out['provenance'] = {key: _decodeH5Attr(value) for key, value in f.attrs.items()}
     return out
 

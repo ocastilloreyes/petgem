@@ -117,81 +117,85 @@ static PetscErrorCode loadBackgroundMaterials(PetscViewer viewer, const char *fi
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
-/**
- * @brief Dipole moment I L d of a transmitter, with d from its azimuth and dip.
- *
- * @param[in]  src     Transmitter.
- * @param[out] moment  Dipole moment (A m).
- *
- * @return PetscErrorCode PETSC_SUCCESS on success,
- *         or a PETSc error code otherwise.
- */
-static PetscErrorCode sourceMoment(const CsemSource *src, PetscReal moment[NUM_DIMENSIONS]) {
-  PetscFunctionBeginUser;
-  PetscReal direction[NUM_DIMENSIONS];
-  PetscCall(computeVectorRotation(src->azimuthAngle, src->dipAngle, direction));
-  for (PetscInt d = 0; d < NUM_DIMENSIONS; d++) moment[d] = direction[d] * (src->current * src->length);
-  PetscFunctionReturn(PETSC_SUCCESS);
-}
+/** @brief Layered sources of one source set (VectorFieldFn context). */
+typedef struct {
+  const LayeredModel  *model; /**< Layered model. */
+  const CsemSourceSet *set;   /**< Source set; one field per transmitter. */
+} LayeredSetCtx;
 
 /**
- * @brief Creates the layered dipoles of the sources of one set.
+ * @brief Adds E (and optionally H) of one source record in a layered model at points.
  *
- * @param[in]  model    Layered model.
- * @param[in]  set      Source set (frequency and transmitters).
- * @param[out] dipoles  One dipole per source; release them with
- *                      destroySetDipoles().
+ * Electric dipoles use createLayeredDipole(), wires evaluateLayeredWire().
+ *
+ * @param[in]     model      Layered model.
+ * @param[in]     freq       Frequency (Hz).
+ * @param[in]     src        Source record (electric dipole or wire).
+ * @param[in]     numPoints  Number of points.
+ * @param[in]     points     Point coordinates (3 per point).
+ * @param[in]     layers     Layer of each point; NULL: findLayer.
+ * @param[in]     work       Work space of 6 x numPoints scalars.
+ * @param[in,out] E          Electric field, E[q * 3 + d]; the field of the record is added.
+ * @param[in,out] H          Magnetic field, H[q * 3 + d]; NULL to skip.
  *
  * @return PetscErrorCode PETSC_SUCCESS on success,
  *         or a PETSc error code otherwise.
  */
-static PetscErrorCode createSetDipoles(const LayeredModel *model, const CsemSourceSet *set, LayeredDipole **dipoles) {
+static PetscErrorCode addLayeredSourceField(const LayeredModel *model, PetscReal freq, const CsemSource *src, PetscInt numPoints,
+                                            const PetscReal points[], const PetscInt layers[], PetscScalar work[], PetscScalar E[],
+                                            PetscScalar H[]) {
   PetscFunctionBeginUser;
-  PetscCall(PetscMalloc1(set->numSources, dipoles));
-  for (PetscInt k = 0; k < set->numSources; k++) {
-    PetscReal moment[NUM_DIMENSIONS];
-    PetscCall(sourceMoment(&set->sourceArray[k], moment));
-    PetscCall(createLayeredDipole(model, set->freq, set->sourceArray[k].position, moment, &(*dipoles)[k]));
+  PetscScalar *Ew = work, *Hw = H ? &work[NUM_DIMENSIONS * numPoints] : NULL;
+
+  PetscCheck(src->type != CSEM_SOURCE_MAGNETIC, PETSC_COMM_SELF, PETSC_ERR_SUP,
+             "the layered primary field has no magnetic dipoles; use -csem_primary model or -csem_formulation total");
+  if (src->type == CSEM_SOURCE_WIRE) {
+    PetscReal start[NUM_DIMENSIONS], end[NUM_DIMENSIONS];
+    PetscCall(computeCsemWireEnds(src, start, end));
+    PetscCall(evaluateLayeredWire(model, freq, start, end, src->current, numPoints, points, layers, Ew, Hw));
+  } else {
+    PetscReal     moment[NUM_DIMENSIONS];
+    LayeredDipole dipole;
+    PetscCall(computeCsemSourceMoment(src, moment));
+    PetscCall(createLayeredDipole(model, freq, src->position, moment, &dipole));
+    PetscCall(evaluateLayeredDipole(&dipole, numPoints, points, layers, Ew, Hw));
+    PetscCall(destroyLayeredDipole(&dipole));
+  }
+  for (PetscInt i = 0; i < NUM_DIMENSIONS * numPoints; i++) {
+    E[i] += Ew[i];
+    if (H) H[i] += Hw[i];
   }
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
 /**
- * @brief Frees the dipoles created by createSetDipoles().
- *
- * @param[in]     numSources  Number of dipoles.
- * @param[in,out] dipoles     Dipoles.
- *
- * @return PetscErrorCode PETSC_SUCCESS on success,
- *         or a PETSc error code otherwise.
- */
-static PetscErrorCode destroySetDipoles(PetscInt numSources, LayeredDipole **dipoles) {
-  PetscFunctionBeginUser;
-  for (PetscInt k = 0; k < numSources; k++) PetscCall(destroyLayeredDipole(&(*dipoles)[k]));
-  PetscCall(PetscFree(*dipoles));
-  PetscFunctionReturn(PETSC_SUCCESS);
-}
-
-/**
- * @brief Electric field of the layered dipoles at a set of points.
+ * @brief Electric field of the transmitters of a source set at points.
  *
  * VectorFieldFn of the Nedelec interpolation; values[(f * numPoints + q) * 3 +
- * d] is component d of field f at point q.
+ * d] is component d of transmitter f at point q, the sum of its records.
  *
  * @param[in]  numPoints  Number of points.
  * @param[in]  points     Point coordinates (3 per point).
- * @param[in]  numFields  Number of dipoles.
- * @param[out] values     Electric field of each dipole at each point.
- * @param[in]  ctx        Array of numFields LayeredDipole.
+ * @param[in]  numFields  Number of transmitters.
+ * @param[out] values     Electric field of each transmitter at each point.
+ * @param[in]  ctx        LayeredSetCtx.
  *
  * @return PetscErrorCode PETSC_SUCCESS on success,
  *         or a PETSc error code otherwise.
  */
 static PetscErrorCode layeredField(PetscInt numPoints, const PetscReal points[], PetscInt numFields, PetscScalar values[], void *ctx) {
   PetscFunctionBeginUser;
-  const LayeredDipole *dipoles = (const LayeredDipole *)ctx;
-  for (PetscInt f = 0; f < numFields; f++)
-    PetscCall(evaluateLayeredDipole(&dipoles[f], numPoints, points, NULL, &values[f * numPoints * NUM_DIMENSIONS], NULL));
+  const LayeredSetCtx *c = (const LayeredSetCtx *)ctx;
+  PetscScalar         *work;
+
+  PetscCall(PetscMalloc1(2 * NUM_DIMENSIONS * numPoints, &work));
+  for (PetscInt i = 0; i < numFields * numPoints * NUM_DIMENSIONS; i++) values[i] = 0.0;
+  for (PetscInt k = 0; k < csemNumDipoles(c->set); k++) {
+    const PetscInt t = csemDipoleTransmitter(c->set, k);
+    PetscCall(addLayeredSourceField(c->model, c->set->freq, &c->set->sourceArray[k], numPoints, points, NULL, work,
+                                    &values[t * numPoints * NUM_DIMENSIONS], NULL));
+  }
+  PetscCall(PetscFree(work));
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
@@ -211,50 +215,6 @@ static PetscBool differsFromBackground(const PetscReal sigma[NUM_CONDUCTIVITY_CO
   for (PetscInt d = 0; d < NUM_CONDUCTIVITY_COMPONENTS; d++)
     if (PetscAbsReal(sigma[d] - sigmaB[d]) > CSEM_SIGMA_RTOL * PetscMax(PetscAbsReal(sigma[d]), PetscAbsReal(sigmaB[d]))) return PETSC_TRUE;
   return PETSC_FALSE;
-}
-
-/**
- * @brief Tests whether a point lies in a flagged cell on any rank.
- *
- * Points outside the mesh give PETSC_FALSE.
- *
- * @param[in]  dm       DMPlex mesh.
- * @param[in]  grid     Grid (local cell range).
- * @param[in]  cells    Flag per local cell (cell - cellStart).
- * @param[in]  x        Point coordinates.
- * @param[out] inCells  Same value on every rank.
- *
- * @return PetscErrorCode PETSC_SUCCESS on success,
- *         or a PETSc error code otherwise.
- */
-static PetscErrorCode pointInCells(const DM dm, const Grid *grid, const PetscBool cells[], const PetscReal x[NUM_DIMENSIONS],
-                                   PetscBool *inCells) {
-  PetscFunctionBeginUser;
-
-  Vec                point;
-  PetscSF            sf = NULL;
-  PetscInt           n;
-  const PetscSFNode *found;
-  PetscScalar       *a;
-  PetscMPIInt        flag = 0;
-
-  PetscCall(VecCreateSeq(PETSC_COMM_SELF, NUM_DIMENSIONS, &point));
-  PetscCall(VecSetBlockSize(point, NUM_DIMENSIONS));
-  PetscCall(VecGetArrayWrite(point, &a));
-  for (PetscInt d = 0; d < NUM_DIMENSIONS; d++) a[d] = x[d];
-  PetscCall(VecRestoreArrayWrite(point, &a));
-  PetscCall(DMLocatePoints(dm, point, DM_POINTLOCATION_NONE, &sf));
-  PetscCall(PetscSFGetGraph(sf, NULL, &n, NULL, &found));
-  for (PetscInt i = 0; i < n; i++) {
-    const PetscInt c = found[i].index;
-    if (c >= grid->cellStart && c < grid->cellEnd && cells[c - grid->cellStart]) flag = 1;
-  }
-  PetscCallMPI(MPI_Allreduce(MPI_IN_PLACE, &flag, 1, MPI_INT, MPI_MAX, PetscObjectComm((PetscObject)dm)));
-  *inCells = flag ? PETSC_TRUE : PETSC_FALSE;
-  PetscCall(PetscSFDestroy(&sf));
-  PetscCall(VecDestroy(&point));
-
-  PetscFunctionReturn(PETSC_SUCCESS);
 }
 
 /**
@@ -305,14 +265,19 @@ static PetscErrorCode computeLayeredPrimary(const DM dm, const Grid *grid, CsemP
   Vec            numCells;
 
   for (PetscInt s = 0; s < primary->numSets; s++)
-    for (PetscInt k = 0; k < primary->sets[s].numSources; k++) {
-      const PetscReal *x       = primary->sets[s].sourceArray[k].position;
-      PetscBool        inCells = PETSC_FALSE;
+    for (PetscInt k = 0; k < csemNumDipoles(&primary->sets[s]); k++) {
+      const CsemSource *src     = &primary->sets[s].sourceArray[k];
+      const PetscReal  *x       = src->position;
+      PetscBool         inCells = PETSC_FALSE;
 
-      PetscCall(pointInCells(dm, grid, primary->cells, x, &inCells));
+      PetscCheck(src->type != CSEM_SOURCE_MAGNETIC, comm, PETSC_ERR_SUP,
+                 "computeCsemPrimary: source record %" PetscInt_FMT " of set %" PetscInt_FMT
+                 " is a magnetic dipole; the layered background takes electric dipoles and wires (use -csem_primary model)",
+                 k + 1, s + 1);
+      PetscCall(csemSourceInCells(dm, grid, primary->cells, src, &inCells));
       PetscCheck(!inCells, comm, PETSC_ERR_ARG_WRONG,
-                 "computeCsemPrimary: source %" PetscInt_FMT " of set %" PetscInt_FMT
-                 " at (%g, %g, %g) lies in a cell with sigma != sigma_b or in extraCells (layered background)",
+                 "computeCsemPrimary: source record %" PetscInt_FMT " of set %" PetscInt_FMT
+                 " at (%g, %g, %g) touches a cell with sigma != sigma_b or in extraCells (layered background)",
                  k + 1, s + 1, (double)x[0], (double)x[1], (double)x[2]);
     }
 
@@ -331,21 +296,19 @@ static PetscErrorCode computeLayeredPrimary(const DM dm, const Grid *grid, CsemP
 
   for (PetscInt s = 0; s < primary->numSets; s++) {
     const CsemSourceSet *set = &primary->sets[s];
-    LayeredDipole       *dipoles;
+    LayeredSetCtx        ctx = {&primary->background->layered, set};
     PetscScalar         *coeff;
 
-    PetscCall(createSetDipoles(&primary->background->layered, set, &dipoles));
     PetscCall(PetscMalloc1(nE * set->numSources, &coeff));
     for (PetscInt c = grid->cellStart; c < grid->cellEnd; c++) {
       Cell cell;
       if (!primary->cells[c - grid->cellStart]) continue;
       PetscCall(extractCellCoordinates(dm, c, &cell));
-      PetscCall(interpolateNedelecCell(&grid->fem, &cell, layeredField, dipoles, set->numSources, coeff));
+      PetscCall(interpolateNedelecCell(&grid->fem, &cell, layeredField, &ctx, set->numSources, coeff));
       for (PetscInt k = 0; k < set->numSources; k++)
         PetscCall(DMPlexVecSetClosure(dm, section, primary->Ep[s][k], c, &coeff[k * nE], ADD_ALL_VALUES));
     }
     PetscCall(PetscFree(coeff));
-    PetscCall(destroySetDipoles(set->numSources, &dipoles));
 
     for (PetscInt k = 0; k < set->numSources; k++) {
       const PetscScalar *n;
@@ -578,8 +541,8 @@ PetscErrorCode createCsemPrimary(const CsemBackground *background, const DM dm, 
   primary->numAnomalyCells  = counts[0];
   primary->numCrossingCells = counts[1];
   if (counts[1] > 0)
-    PetscCall(PetscPrintf(comm, "   WARNING: %s cell(s) cross an interface of the layered background; sigma_b is taken at the centroid.\n",
-                          formatGroupedInt(counts[1])));
+    PetscCall(logWarning(comm, "%s cell(s) cross an interface of the layered background; sigma_b is taken at the centroid",
+                         formatGroupedInt(counts[1])));
 
   PetscFunctionReturn(PETSC_SUCCESS);
 }
@@ -604,9 +567,14 @@ PetscErrorCode computeCsemPrimary(PetscInt numSets, const CsemSourceSet sets[], 
   primary->numSets = numSets;
   PetscCall(PetscMalloc2(numSets, &primary->sets, numSets, &primary->Ep));
   for (PetscInt s = 0; s < numSets; s++) {
-    primary->sets[s] = sets[s];
-    PetscCall(PetscMalloc1(sets[s].numSources, &primary->sets[s].sourceArray));
-    PetscCall(PetscArraycpy(primary->sets[s].sourceArray, sets[s].sourceArray, sets[s].numSources));
+    const PetscInt numRecords = csemNumDipoles(&sets[s]);
+    primary->sets[s]          = sets[s];
+    PetscCall(PetscMalloc1(numRecords, &primary->sets[s].sourceArray));
+    PetscCall(PetscArraycpy(primary->sets[s].sourceArray, sets[s].sourceArray, numRecords));
+    if (sets[s].transmitter) {
+      PetscCall(PetscMalloc1(numRecords, &primary->sets[s].transmitter));
+      PetscCall(PetscArraycpy(primary->sets[s].transmitter, sets[s].transmitter, numRecords));
+    }
     PetscCall(PetscMalloc1(sets[s].numSources, &primary->Ep[s]));
     for (PetscInt k = 0; k < sets[s].numSources; k++) {
       PetscCall(DMCreateLocalVector(dm, &primary->Ep[s][k]));
@@ -710,9 +678,10 @@ PetscErrorCode assembleCsemSecondaryRhs(const CsemPrimary *primary, const DM dm,
 }
 
 /**
- * @brief Adds the primary field of one source to the fields at the receivers.
+ * @brief Adds the primary field of one transmitter to the fields at the receivers.
  *
- * Layered: each rank evaluates the receivers of its rows of fields.
+ * Layered: each rank evaluates the receivers of its rows of fields, summing
+ * the records of the transmitter.
  */
 PetscErrorCode addCsemPrimaryAtReceivers(const CsemPrimary *primary, PetscInt set, PetscInt source, const DM dm,
                                          const ReceiverInterpolationMatrices *Q, Vec receivers, Vec fields[NUM_RECEIVER_FIELDS]) {
@@ -722,14 +691,13 @@ PetscErrorCode addCsemPrimaryAtReceivers(const CsemPrimary *primary, PetscInt se
 
   if (primary->type == CSEM_PRIMARY_LAYERED) {
     const PetscScalar *coords;
-    PetscScalar       *EH, *a;
-    PetscReal         *points, moment[NUM_DIMENSIONS];
+    PetscScalar       *EH, *work, *a;
+    PetscReal         *points;
     PetscInt           lo, hi, n, *layers;
-    LayeredDipole      dipole;
 
     PetscCall(VecGetOwnershipRange(fields[RECV_EX], &lo, &hi));
     n = hi - lo;
-    PetscCall(PetscMalloc3(NUM_DIMENSIONS * n, &points, 2 * NUM_DIMENSIONS * n, &EH, n, &layers));
+    PetscCall(PetscMalloc4(NUM_DIMENSIONS * n, &points, 2 * NUM_DIMENSIONS * n, &EH, 2 * NUM_DIMENSIONS * n, &work, n, &layers));
     PetscCall(VecGetArrayRead(receivers, &coords));
     for (PetscInt i = 0; i < NUM_DIMENSIONS * n; i++) points[i] = PetscRealPart(coords[NUM_DIMENSIONS * lo + i]);
     PetscCall(VecRestoreArrayRead(receivers, &coords));
@@ -738,10 +706,11 @@ PetscErrorCode addCsemPrimaryAtReceivers(const CsemPrimary *primary, PetscInt se
       layers[r] =
           findLayerOnSide(&primary->background->layered, points[NUM_DIMENSIONS * r + 2], Q->cellCentroids[NUM_DIMENSIONS * (lo + r) + 2]);
 
-    PetscCall(sourceMoment(&sources->sourceArray[source], moment));
-    PetscCall(createLayeredDipole(&primary->background->layered, sources->freq, sources->sourceArray[source].position, moment, &dipole));
-    PetscCall(evaluateLayeredDipole(&dipole, n, points, layers, EH, &EH[NUM_DIMENSIONS * n]));
-    PetscCall(destroyLayeredDipole(&dipole));
+    for (PetscInt i = 0; i < 2 * NUM_DIMENSIONS * n; i++) EH[i] = 0.0;
+    for (PetscInt k = 0; k < csemNumDipoles(sources); k++)
+      if (csemDipoleTransmitter(sources, k) == source)
+        PetscCall(addLayeredSourceField(&primary->background->layered, sources->freq, &sources->sourceArray[k], n, points, layers, work, EH,
+                                        &EH[NUM_DIMENSIONS * n]));
 
     for (PetscInt f = 0; f < NUM_RECEIVER_FIELDS; f++) {
       const PetscScalar *src = (f < RECV_HX) ? EH : &EH[NUM_DIMENSIONS * n];
@@ -750,7 +719,7 @@ PetscErrorCode addCsemPrimaryAtReceivers(const CsemPrimary *primary, PetscInt se
       for (PetscInt r = 0; r < n; r++) a[r] += src[NUM_DIMENSIONS * r + d];
       PetscCall(VecRestoreArray(fields[f], &a));
     }
-    PetscCall(PetscFree3(points, EH, layers));
+    PetscCall(PetscFree4(points, EH, work, layers));
   } else {
     Vec x, primaryFields[NUM_RECEIVER_FIELDS];
 
@@ -787,16 +756,19 @@ PetscErrorCode logCsemFormulation(MPI_Comm comm, const CsemPrimary *primary) {
   PetscCall(logSection(comm, "CSEM formulation"));
   PetscCall(logKvStr(comm, "Formulation", "secondary"));
   if (primary->type == CSEM_PRIMARY_LAYERED) {
-    PetscCall(logKvf(comm, "Background", "layered, %s layer(s)", formatGroupedInt(primary->background->layered.numLayers)));
+    PetscCall(logKvf(comm, "Background", "layered (%s layer%s)", formatGroupedInt(primary->background->layered.numLayers),
+                     primary->background->layered.numLayers == 1 ? "" : "s"));
     if (primary->numCrossingCells > 0) PetscCall(logKvStr(comm, "Cells across interfaces", formatGroupedInt(primary->numCrossingCells)));
   } else {
-    PetscCall(logKvf(comm, "Background", "model, %s material(s)", formatGroupedInt(primary->background->numMaterials)));
+    PetscCall(logKvf(comm, "Background", "model (%s material%s)", formatGroupedInt(primary->background->numMaterials),
+                     primary->background->numMaterials == 1 ? "" : "s"));
     PetscCall(logKvStr(comm, "Background solver", primary->solveInfo.solver));
+    PetscCall(logKvInt(comm, "Background KSP its", primary->solveInfo.its));
     PetscCall(
         logKvStr(comm, "Background status", primary->solveInfo.reason > 0 ? "converged" : KSPConvergedReasons[primary->solveInfo.reason]));
   }
   PetscCall(logKvStr(comm, "Anomalous cells", formatGroupedInt(primary->numAnomalyCells)));
-  PetscCall(logKvf(comm, "Primary field", "%.3f s", primary->time));
+  PetscCall(logKvf(comm, "Primary field time (s)", "%.3f", primary->time));
 
   PetscFunctionReturn(PETSC_SUCCESS);
 }
@@ -810,6 +782,7 @@ PetscErrorCode destroyCsemPrimary(CsemPrimary *primary) {
     for (PetscInt k = 0; k < primary->sets[s].numSources; k++) PetscCall(VecDestroy(&primary->Ep[s][k]));
     PetscCall(PetscFree(primary->Ep[s]));
     PetscCall(PetscFree(primary->sets[s].sourceArray));
+    PetscCall(PetscFree(primary->sets[s].transmitter));
   }
   PetscCall(PetscFree2(primary->sets, primary->Ep));
   PetscCall(PetscFree(primary->cells));

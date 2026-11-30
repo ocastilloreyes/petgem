@@ -389,11 +389,9 @@ PetscErrorCode logGridSummary(const char *inputFile, const DM dm, const Grid *gr
 
   PetscCall(logSection(comm, "FEM space"));
   PetscCall(logKvInt(comm, "Basis order", grid->fem.order));
-  PetscCall(logKvInt(comm, "DOFs per vertex", 0));
-  PetscCall(logKvInt(comm, "DOFs per edge", grid->fem.numDofPerEdge));
-  PetscCall(logKvInt(comm, "DOFs per face", grid->fem.numDofPerFace));
-  PetscCall(logKvInt(comm, "DOFs per volume", grid->fem.numDofPerVolume));
-  PetscCall(logKvInt(comm, "DOFs per cell", grid->fem.numDofInCell));
+  PetscCall(logKvf(comm, "DOFs edge / face / int.",
+                   "%" PetscInt_FMT " / %" PetscInt_FMT " / %" PetscInt_FMT " (%" PetscInt_FMT " per cell)", grid->fem.numDofPerEdge,
+                   grid->fem.numDofPerFace, grid->fem.numDofPerVolume, grid->fem.numDofInCell));
   PetscCall(logKvInt(comm, "Global DOFs", numDofs));
   PetscCall(logKvStr(comm, "Boundary condition", grid->bc == PETGEM_BC_PEC ? "PEC (n x E = 0)" : "natural"));
 

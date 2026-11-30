@@ -20,7 +20,7 @@
 typedef struct {
   PetscInt           its;        /**< KSP iterations (last right-hand side). */
   KSPConvergedReason reason;     /**< KSP converged reason (last right-hand side). */
-  char               solver[32]; /**< PC type, or factorization package for LU/Cholesky. */
+  char               solver[64]; /**< Solver name (getSolverName). */
 } SolveInfo;
 
 /**
@@ -48,8 +48,9 @@ PetscErrorCode solveMaxwellSystem(const DM dm, const Mat A, const Mat B, const M
                                   SolveInfo *info);
 
 /**
- * @brief Returns the solver name of a configured KSP: the PC type, or the
- *        factorization package for LU/Cholesky.
+ * @brief Returns the solver name of a configured KSP: "<ksp> + <pc>", with
+ *        the factorization package in parentheses for LU/Cholesky
+ *        (e.g. "preonly + lu (mumps)", "gmres + bddc").
  *
  * @param[in]  ksp   KSP after KSPSetFromOptions().
  * @param[out] name  Solver name.

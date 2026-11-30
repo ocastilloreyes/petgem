@@ -80,7 +80,7 @@ def test_rejects_reordered_frequencies():
 
 
 def test_rejects_frequency_count_mismatch():
-    with pytest.raises(ValueError, match="2 frequencies, 3 source rows"):
+    with pytest.raises(ValueError, match="2 frequencies, 3 source entries"):
         petgem.checkObservedFrequencies("obs.h5", FREQS, np.array([1.0, 10.0, 100.0]))
 
 

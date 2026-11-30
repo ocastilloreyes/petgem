@@ -106,7 +106,7 @@ typedef struct {
   PetscInt              numCrossingCells; /**< Global number of cells across an interface of the layered background. */
   PetscInt              numSets;          /**< Number of source sets. */
   CsemSourceSet        *sets;             /**< Source sets (copies). */
-  Vec                 **Ep;               /**< Ep[s][k]: E_p,h of source k of set s, local Vec of the H(curl) section. */
+  Vec                 **Ep;               /**< Ep[s][k]: E_p,h of transmitter k of set s, local Vec of the H(curl) section. */
   PetscLogDouble        time;             /**< Wall time of computeCsemPrimary, maximum over ranks (s). */
   SolveInfo             solveInfo;        /**< Background solve of CSEM_PRIMARY_MODEL (last set). */
 } CsemPrimary;
@@ -134,15 +134,17 @@ PetscErrorCode createCsemPrimary(const CsemBackground *background, const DM dm, 
                                  CsemPrimary *primary);
 
 /**
- * @brief Computes the primary field E_p,h of every source of the source sets.
+ * @brief Computes the primary field E_p,h of every transmitter of the source sets.
  *
+ * The primary field of a transmitter is the sum of the fields of its records.
  * Layered: Nédélec interpolation (interpolateNedelecCell) of the analytic
- * field on the cells with sigma != sigma_b and on extraCells, boundary DOFs
+ * field (electric dipoles: createLayeredDipole; wires: evaluateLayeredWire)
+ * on the cells with sigma != sigma_b and on extraCells, boundary DOFs
  * included; a DOF shared by several of these cells takes the mean of their
  * values, so E_p,h does not depend on the partition. Model: finite-element solve with the background conductivity
  * (assembleMaxwellOperator, assembleCsemRhs, solveMaxwellSystem), one per set.
- * Layered sources may lie outside the mesh; the computation fails if one lies
- * in a cell of primary->cells.
+ * Layered sources may lie outside the mesh; the computation fails if a record
+ * touches a cell of primary->cells (csemSourceInCells) or is a magnetic dipole.
  *
  * @param[in]     numSets     Number of source sets (one frequency each).
  * @param[in]     sets        Source sets (copied).
@@ -175,15 +177,15 @@ PetscErrorCode computeCsemPrimary(PetscInt numSets, const CsemSourceSet sets[], 
 PetscErrorCode assembleCsemSecondaryRhs(const CsemPrimary *primary, const DM dm, const Grid *grid, Vec conductivity, Mat B[]);
 
 /**
- * @brief Adds the primary field of one source to the fields at the receivers.
+ * @brief Adds the primary field of one transmitter to the fields at the receivers.
  *
- * Layered: analytic E_p and H_p at the receivers of the local rows; a
+ * Layered: analytic E_p and H_p, summed over the records of the transmitter, at the receivers of the local rows; a
  * receiver on an interface takes the layer of the cell that interpolates it
  * (Q->cellCentroids). Model: Q E_p,h, with H = Q_H E_p,h / (iωμ).
  *
  * @param[in]     primary    Primary field (computeCsemPrimary).
  * @param[in]     set        Source set.
- * @param[in]     source     Source of the set.
+ * @param[in]     source     Transmitter of the set.
  * @param[in]     dm         DMPlex mesh carrying the H(curl) section.
  * @param[in]     Q          Receiver interpolation matrices.
  * @param[in]     receivers  Receiver coordinates (sequential Vec of 3 * numReceivers).

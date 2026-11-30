@@ -4,8 +4,8 @@
  * Date: 2026-05-20
  *
  * Description:
- * Cell-graph smoother, fixed-cell mask and model transform for the CSEM
- * inverse kernel.
+ * Cell-graph smoother, fixed-cell mask and model transform for the
+ * inverse kernels.
  */
 
 /* PETSc libraries */
@@ -84,7 +84,8 @@ static PetscErrorCode vertexNeighbors(DM dm, PetscInt cell, PetscInt cStart, Pet
 /**
  * @brief CSR graph of vertex neighbors with normalized 1/dist weights.
  *
- * Rows are the first numLocalCells cells of [cStart, cEnd) in dm.
+ * Rows are the first numLocalCells cells of [cStart, cEnd) in dm. A row
+ * without neighbors references only itself.
  *
  * @param[in]     dm      DMPlex mesh.
  * @param[in]     cStart  First cell.
@@ -120,11 +121,13 @@ static PetscErrorCode buildCsr(DM dm, PetscInt cStart, PetscInt cEnd, NeighborGr
   graph->neighborList = list;
 
   PetscCall(PetscMalloc1(listLen, &graph->neighborWeights));
+  PetscCall(PetscMalloc1(graph->numLocalCells, &graph->rowWeightSum));
   for (PetscInt i = 0; i < graph->numLocalCells; i++) {
     const PetscInt   start = graph->neighborStart[i], end = graph->neighborStart[i + 1];
     const PetscReal *ci   = &centroid[i * NUM_DIMENSIONS];
     PetscReal        wsum = 0.0;
 
+    graph->rowWeightSum[i] = 1.0;
     if (end - start == 1 && list[start] == i) {
       graph->neighborWeights[start] = 1.0;
       continue;
@@ -138,6 +141,7 @@ static PetscErrorCode buildCsr(DM dm, PetscInt cStart, PetscInt cEnd, NeighborGr
     }
     if (wsum > 0.0) {
       for (PetscInt j = start; j < end; j++) graph->neighborWeights[j] /= wsum;
+      graph->rowWeightSum[i] = wsum;
     }
   }
 
@@ -172,18 +176,17 @@ static PetscErrorCode createVertexOverlapDm(DM dm, DM *dmOver) {
 /**
  * @brief One Jacobi sweep over the non-fixed owned cells.
  *
- * out[i] = diagWeight in[i] + sum_j w_ij in[j].
+ * out[i] = sum_j w_ij in[j].
  *
- * @param[in]  graph       Neighbor graph of the owned cells.
- * @param[in]  diagWeight  Weight of the cell itself.
- * @param[in]  in          Input values.
- * @param[out] out         Output values.
+ * @param[in]  graph  Neighbor graph of the owned cells.
+ * @param[in]  in     Input values.
+ * @param[out] out    Output values.
  */
-static void jacobiSweep(const NeighborGraph *graph, PetscReal diagWeight, const PetscScalar *in, PetscScalar *out) {
+static void jacobiSweep(const NeighborGraph *graph, const PetscScalar *in, PetscScalar *out) {
   for (PetscInt i = 0; i < graph->numLocalCells; i++) {
     PetscScalar v;
     if (graph->isFixed[i]) continue;
-    v = diagWeight * in[i];
+    v = 0.0;
     for (PetscInt j = graph->neighborStart[i]; j < graph->neighborStart[i + 1]; j++) {
       v += graph->neighborWeights[j] * in[graph->neighborList[j]];
     }
@@ -250,13 +253,14 @@ PetscErrorCode createCellScalarDm(DM dm, DM *cellDm) {
 /**
  * @brief Builds the CSR neighbor smoothing graph from DMPlex topology.
  *
- * Fixed cells (materialId in imParams->fixedMaterials) keep only a
- * self-reference. Other cells link to every cell sharing a vertex with
- * weights 1/dist(centroids), normalized. On more than one rank the graph is
- * built on an overlap=1 DM, so cross-rank neighbors are included and the
- * smoothed result does not depend on the partition.
+ * Fixed cells (materialId in imParams->fixedMaterials, or flagged in
+ * fixedCells) keep only a self-reference. Other cells link to every cell
+ * sharing a vertex with weights 1/dist(centroids), normalized. On more than
+ * one rank the graph is built on an overlap=1 DM, so cross-rank neighbors are
+ * included and the smoothed result does not depend on the partition.
  */
-PetscErrorCode buildNeighborSmoothingGraph(const DM dm, const Grid *grid, const ImParams *imParams, Vec materialsId, NeighborGraph *graph) {
+PetscErrorCode buildNeighborSmoothingGraph(const DM dm, const Grid *grid, const ImParams *imParams, Vec materialsId,
+                                           const PetscBool fixedCells[], NeighborGraph *graph) {
   PetscFunctionBeginUser;
   PetscMPIInt size;
   DM          dmMaterialsId, dmOver = NULL;
@@ -271,6 +275,7 @@ PetscErrorCode buildNeighborSmoothingGraph(const DM dm, const Grid *grid, const 
     for (PetscInt j = 0; j < imParams->numFixedMaterials; j++) {
       if (cell.materialId == imParams->fixedMaterials[j]) graph->isFixed[i] = PETSC_TRUE;
     }
+    if (fixedCells && fixedCells[i]) graph->isFixed[i] = PETSC_TRUE;
   }
 
   PetscCallMPI(MPI_Comm_size(PetscObjectComm((PetscObject)dm), &size));
@@ -294,7 +299,7 @@ PetscErrorCode buildNeighborSmoothingGraph(const DM dm, const Grid *grid, const 
  * @brief Applies two Jacobi smoothing sweeps to a 1-DOF/cell local
  *        vector.
  */
-PetscErrorCode applyGraphSmoothing(const NeighborGraph *graph, PetscReal diagWeight, Vec v) {
+PetscErrorCode applyGraphSmoothing(const NeighborGraph *graph, Vec v) {
   PetscFunctionBeginUser;
   Vec          work = graph->dmOverlap ? graph->overlapLocal : v;
   PetscScalar *arr, *snap;
@@ -310,11 +315,29 @@ PetscErrorCode applyGraphSmoothing(const NeighborGraph *graph, PetscReal diagWei
     }
     PetscCall(VecGetArray(work, &arr));
     PetscCall(PetscArraycpy(snap, arr, n));
-    jacobiSweep(graph, diagWeight, snap, arr);
+    jacobiSweep(graph, snap, arr);
     PetscCall(VecRestoreArray(work, &arr));
   }
   if (graph->dmOverlap) PetscCall(copyOwned(graph, work, v));
   PetscCall(PetscFree(snap));
+  PetscFunctionReturn(PETSC_SUCCESS);
+}
+
+/**
+ * @brief Applies the transpose of applyGraphSmoothing to a 1-DOF/cell local
+ *        vector.
+ */
+PetscErrorCode applyGraphSmoothingTranspose(const NeighborGraph *graph, Vec v) {
+  PetscFunctionBeginUser;
+  PetscScalar *arr;
+
+  PetscCall(VecGetArray(v, &arr));
+  for (PetscInt i = 0; i < graph->numLocalCells; i++) arr[i] /= graph->rowWeightSum[i];
+  PetscCall(VecRestoreArray(v, &arr));
+  PetscCall(applyGraphSmoothing(graph, v));
+  PetscCall(VecGetArray(v, &arr));
+  for (PetscInt i = 0; i < graph->numLocalCells; i++) arr[i] *= graph->rowWeightSum[i];
+  PetscCall(VecRestoreArray(v, &arr));
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
@@ -364,7 +387,7 @@ PetscErrorCode applyLogToSigma(DM dmInversion, DM dmConductivity, const Vec X, c
   PetscCall(DMGetLocalVector(dmInversion, &x0Local));
   PetscCall(DMGlobalToLocal(dmInversion, X, INSERT_VALUES, xLocal));
   PetscCall(DMGlobalToLocal(dmInversion, X0, INSERT_VALUES, x0Local));
-  PetscCall(applyGraphSmoothing(graph, 0.0, xLocal));
+  PetscCall(applyGraphSmoothing(graph, xLocal));
 
   PetscCall(DMGetLocalSection(dmConductivity, &sec));
   PetscCall(VecGetArrayRead(xLocal, &x));
@@ -394,6 +417,7 @@ PetscErrorCode destroyNeighborGraph(NeighborGraph *graph) {
   PetscCall(PetscFree(graph->neighborStart));
   PetscCall(PetscFree(graph->neighborList));
   PetscCall(PetscFree(graph->neighborWeights));
+  PetscCall(PetscFree(graph->rowWeightSum));
   PetscCall(VecDestroy(&graph->overlapLocal));
   PetscCall(VecDestroy(&graph->overlapGlobal));
   PetscCall(DMDestroy(&graph->dmOverlap));

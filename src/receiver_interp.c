@@ -246,17 +246,17 @@ PetscErrorCode buildReceiverInterpolationMatrices(Vec receivers, const DM dm, co
       PetscInt neighbor;
       PetscCall(findNonDegenerateNeighbor(dm, grid, cellId, &neighbor));
       if (neighbor < 0) {
-        PetscCall(PetscPrintf(PETSC_COMM_SELF,
-                              "   WARNING: receiver %" PetscInt_FMT " in degenerate cell %" PetscInt_FMT
-                              " (|detJ| = %.2e, coords = [%.4e, %.4e, %.4e]); no valid neighbor found, skipping.\n",
-                              ridx, cellId, (double)PetscAbsReal(cell.detJacobian), (double)point[0], (double)point[1], (double)point[2]));
+        PetscCall(logWarning(PETSC_COMM_SELF,
+                             "receiver %" PetscInt_FMT " in degenerate cell %" PetscInt_FMT
+                             " (|detJ| = %.2e, coords = [%.4e, %.4e, %.4e]); no valid neighbor found, skipped",
+                             ridx, cellId, (double)PetscAbsReal(cell.detJacobian), (double)point[0], (double)point[1], (double)point[2]));
         numSkipped++;
         continue;
       }
-      PetscCall(PetscPrintf(PETSC_COMM_SELF,
-                            "   WARNING: receiver %" PetscInt_FMT " in degenerate cell %" PetscInt_FMT
-                            " (|detJ| = %.2e); relocated to cell %" PetscInt_FMT ".\n",
-                            ridx, cellId, (double)PetscAbsReal(cell.detJacobian), neighbor));
+      PetscCall(logWarning(PETSC_COMM_SELF,
+                           "receiver %" PetscInt_FMT " in degenerate cell %" PetscInt_FMT
+                           " (|detJ| = %.2e); relocated to cell %" PetscInt_FMT,
+                           ridx, cellId, (double)PetscAbsReal(cell.detJacobian), neighbor));
       cellId = neighbor;
       PetscCall(extractCellCoordinates(dm, cellId, &cell));
       PetscCall(computeCellJacobian(&cell));
@@ -278,7 +278,7 @@ PetscErrorCode buildReceiverInterpolationMatrices(Vec receivers, const DM dm, co
   PetscCall(VecRestoreArrayRead(receivers, &coords));
 
   if (numSkipped > 0) {
-    PetscCall(PetscPrintf(comm, "\n   WARNING: %s receiver(s) skipped due to degenerate cells.\n", formatGroupedInt(numSkipped)));
+    PetscCall(logWarning(comm, "%s receiver(s) skipped in degenerate cells", formatGroupedInt(numSkipped)));
   }
 
   for (PetscInt comp = 0; comp < NUM_RECEIVER_FIELDS; comp++) PetscCall(MatAssemblyBegin(Q->mat[comp], MAT_FINAL_ASSEMBLY));

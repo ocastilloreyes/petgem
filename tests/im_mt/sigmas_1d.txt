@@ -1,0 +1,5 @@
+# sigma_x sigma_y sigma_z fixed (S/m); rows: layer 1, layer 2, air, block (as layer 1)
+0.01   0.01   0.01   0
+0.1    0.1    0.1    0
+1.0e-8 1.0e-8 1.0e-8 1
+0.01   0.01   0.01   0

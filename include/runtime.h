@@ -156,7 +156,8 @@ PetscErrorCode printForwardSummary(const KernelRun *run);
 PetscErrorCode logAssembly(MPI_Comm comm, Mat A, PetscInt numRhs);
 
 /**
- * @brief Prints the "Solve" section: solver name and convergence status.
+ * @brief Prints the "Solve" section: solver name, KSP iterations and
+ *        convergence status.
  *
  * @param[in] comm  Communicator (rank 0 prints).
  * @param[in] info  Solver name and convergence status.

@@ -165,12 +165,14 @@ PetscErrorCode logAssembly(MPI_Comm comm, Mat A, PetscInt numRhs) {
 }
 
 /**
- * @brief Prints the "Solve" section: solver name and convergence status.
+ * @brief Prints the "Solve" section: solver name, KSP iterations and
+ *        convergence status.
  */
 PetscErrorCode logSolve(MPI_Comm comm, const SolveInfo *info) {
   PetscFunctionBeginUser;
   PetscCall(logSection(comm, "Solve"));
   PetscCall(logKvStr(comm, "Solver", info->solver));
+  PetscCall(logKvInt(comm, "KSP iterations", info->its));
   PetscCall(logKvStr(comm, "Status", info->reason > 0 ? "converged" : KSPConvergedReasons[info->reason]));
   PetscFunctionReturn(PETSC_SUCCESS);
 }
