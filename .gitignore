@@ -21,6 +21,7 @@ global_induction
 td_fm_csem_paper
 3dem-benchmarks-main
 MT_TEM_Mexico
+JLESC
 
 # Run-time artifacts dropped at the repo root
 petgem*.err
