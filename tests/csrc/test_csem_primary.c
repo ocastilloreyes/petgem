@@ -163,7 +163,7 @@ static CsemSource sourceArray[2] = {{{150.0, -150.0, -200.0}, 2.0, 50.0, 20.0, 3
  * @return CsemSourceSet Source set.
  */
 static CsemSourceSet sourceSet(void) {
-  CsemSourceSet set = {freq, 2, sourceArray};
+  CsemSourceSet set = {freq, 2, sourceArray, 0, NULL};
   return set;
 }
 

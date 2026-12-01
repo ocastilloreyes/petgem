@@ -727,7 +727,7 @@ int main(int argc, char **argv) {
   PetgemParams  params;
   DM            dm;
   Vec           conductivity, materialsId, receivers;
-  CsemSourceSet sources = {0, 0, NULL};
+  CsemSourceSet sources = {0, 0, NULL, 0, NULL};
   Grid          grid;
 
   PetscFunctionBeginUser;
