@@ -4,7 +4,7 @@ Mesh generation
 
 **PETGEM** uses unstructured tetrahedral meshes, usually generated with
 `Gmsh <http://gmsh.info/>`_ (``.msh``). ``preprocess.py`` also reads VTK
-meshes (``.vtk``/``.vtu``); the format is detected from the file. The same
+meshes (``.vtk``/``.vtu``). The format is detected from the file. The same
 mesh serves every polynomial order.
 
 Physical groups and material ids
@@ -18,7 +18,7 @@ so ``sigmas.txt`` row 0 is the volume tagged 1, row 1 the volume tagged 2, and
 so on. Number physical volumes consecutively from 1, and provide one
 ``sigmas.txt`` row per material.
 
-For a **VTK** mesh there are no Gmsh physical tags; the per-cell region is read
+For a **VTK** mesh there are no Gmsh physical tags. The per-cell region is read
 from an integer **cell-data array**, auto-detected among ``cell_scalars``,
 ``materials_id``, ``material_id``, ``MaterialID``, ``material``, and
 ``CellEntityIds``. Its codes need not be contiguous or 0-based: the preprocess
@@ -53,7 +53,7 @@ the first.
 VTK input
 ---------
 A tetrahedral **VTK** mesh (legacy ``.vtk`` or XML ``.vtu``) is passed to the
-same ``-mesh_filename`` argument; no separate script or flag is needed:
+same ``-mesh_filename`` argument. No separate script or flag is needed:
 
 .. code-block:: bash
 
@@ -68,7 +68,7 @@ same ``-mesh_filename`` argument; no separate script or flag is needed:
 
 Requirements:
 
-- The file must contain a **tetrahedral** cell block; accompanying
+- The file must contain a **tetrahedral** cell block. Accompanying
   triangle/line blocks are ignored, and mixed-element meshes are not supported.
 - The per-cell material id comes from a cell-data array, mapped to 0-based rows
   as described above. Provide one ``sigmas.txt`` row per distinct region code,

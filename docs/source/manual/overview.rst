@@ -172,23 +172,23 @@ The cases in ``examples/`` share one layout: ``geometry/``, ``survey/``,
      - Content
    * - ``examples/fm_csem_unit_cube``
      - ``fm.csem``
-     - Homogeneous unit cube used by the test suite (:doc:`fd_examples`)
+     - Homogeneous unit cube used by the test suite (:ref:`fd-examples`)
    * - ``examples/fm_csem_marine``
      - ``fm.csem``
-     - Marine CSEM model with a thin resistive layer, total and secondary-field formulations (:doc:`fd_examples`)
+     - Marine CSEM model with a thin resistive layer, total and secondary-field formulations (:ref:`fd-examples`)
    * - ``examples/fm_tdcsem_halfspace``
      - ``fm.tdcsem``
-     - Half-space time-domain CSEM with an analytical solution (:doc:`td_examples`)
+     - Half-space time-domain CSEM with an analytical solution (:ref:`td-examples`)
    * - ``examples/fm_mt_hill``
      - ``fm.mt``
-     - MT trapezoidal hill with two reference solutions (:doc:`mt_examples`)
+     - MT trapezoidal hill with two reference solutions (:ref:`mt-examples`)
    * - ``examples/im_csem_block``
      - ``im.csem``
      - Conductive block recovered from synthetic data
-       (:doc:`inverse_examples`)
+       (:ref:`csem-inverse-examples`)
    * - ``examples/im_csem_checkerboard``
      - ``im.csem``
-     - Two conductive and two resistive blocks (:doc:`inverse_examples`)
+     - Two conductive and two resistive blocks (:ref:`csem-inverse-examples`)
    * - ``examples/im_mt_hill``
      - ``im.mt``
      - Trapezoidal hill: uniform earth from a 1000 Ω·m start, then a

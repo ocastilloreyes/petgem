@@ -6,14 +6,14 @@ This page documents the files **PETGEM** reads and writes: the text and HDF5
 inputs consumed by ``utils/preprocess.py``, the input bundle it produces, and
 the files written by ``fm.csem``, ``fm.tdcsem``, ``fm.mt``, ``im.csem`` and
 ``im.mt``.
-The HDF5 files use PETSc's viewer layout; the Python readers in
+The HDF5 files use PETSc's viewer layout. The Python readers in
 :doc:`python_api` return NumPy arrays.
 
 Conductivity table (``sigmas.txt``)
 -----------------------------------
 A whitespace-delimited text table of per-material conductivity, passed via
 ``-sigma_file`` (relative to ``-case_dir``). The row index is the **0-based
-material id**. For a Gmsh mesh this is ``material_id = gmsh:physical - 1``; for
+material id**. For a Gmsh mesh this is ``material_id = gmsh:physical - 1``. For
 a VTK mesh the distinct cell-data region codes are mapped to rows in ascending
 order. See :doc:`meshing`. ``#`` comments and blank lines are allowed.
 
@@ -86,7 +86,7 @@ on every row or on none:
      - Straight segment of length ``length`` along :math:`\mathbf{d}`,
        centered at ``x y z``, carrying :math:`I` along :math:`\mathbf{d}`:
        :math:`I \int N_j \cdot \mathbf{d}\, dl`, integrated exactly on each
-       piece of the segment inside a cell. The wire need not follow the mesh;
+       piece of the segment inside a cell. The wire need not follow the mesh,
        it must stay inside it.
 
 :math:`\mathbf{d} = (\cos a \cos \delta, \sin a \cos \delta, \sin
@@ -95,7 +95,7 @@ on every row or on none:
 polyline into ``wire`` rows.
 
 Frequency-domain forward modeling (``-source_filename``) uses a single frequency shared by all
-transmitters; inverse modeling (``-im_source_filename``) carries one row per
+transmitters. Inverse modeling (``-im_source_filename``) carries one row per
 ``(frequency, record)``: the rows of one frequency and transmitter form one
 entry, and entry ``k`` (in order of first appearance) matches row ``k`` of the
 observed data.
@@ -110,7 +110,7 @@ frequency, followed by the optional ``transmitter`` and ``type`` columns:
 
 Source waveform (``-tdcsem_waveform_filename``, time-domain only)
 -----------------------------------------------------------------
-Two columns, time (s) and the current normalized by the transmitter current;
+Two columns, time (s) and the current normalized by the transmitter current.
 ``#`` comments are allowed. Times increase strictly and the first value of
 ``s`` is 0.
 
@@ -122,7 +122,7 @@ Two columns, time (s) and the current normalized by the transmitter current;
 
 MT frequency (``-mt_frequency_filename``, MT only)
 --------------------------------------------------
-The frequencies (Hz): one for ``fm.mt``, one or more for ``im.mt``; ``#``
+The frequencies (Hz): one for ``fm.mt``, one or more for ``im.mt``. ``#``
 comments are allowed.
 
 .. code-block::
@@ -133,7 +133,7 @@ comments are allowed.
 Receivers (``-receiver_filename``)
 ----------------------------------
 Receiver positions, one Cartesian point per row. Columns may be separated by
-whitespace **or** commas; ``#`` comments and blank lines are allowed.
+whitespace **or** commas. ``#`` comments and blank lines are allowed.
 
 .. code-block::
 
@@ -151,7 +151,7 @@ or ``component:file``, the component being one of ``Ex``, ``Ey``, ``Ez``,
 
 - ``/<component>`` - complex ``[N_freq, N_recv]`` dataset (``complex128``,
   stored as an ``{r, i}`` compound), one per component. Row order matches the
-  inverse sources; column order matches the receiver list. All components
+  inverse sources. Column order matches the receiver list. All components
   present are read unless the entry names one. Real-valued datasets are
   rejected.
 - ``/frequencies`` - the frequency of each row (Hz). Required. Preprocessing
@@ -160,7 +160,7 @@ or ``component:file``, the component being one of ``Ex``, ``Ey``, ``Ez``,
 - optional root attribute ``error_level`` - the relative noise level
   (``im.csem``).
 - optional ``/<component>_error`` - real ``[N_freq, N_recv]`` standard errors
-  of ``/<component>`` (``im.mt``; see :doc:`mt_inverse_modeling`).
+  of ``/<component>`` (``im.mt``, see :doc:`mt_inverse_modeling`).
 
 ``utils/make_observed.py`` writes this file from ``fm.csem`` responses, and
 ``utils/make_observed_mt.py`` from ``fm.mt`` responses, one per frequency,
@@ -185,10 +185,10 @@ Background model (``-background_layers_file``, ``-background_sigma_file``)
 --------------------------------------------------------------------------
 The background conductivity of the secondary-field formulation
 (``fm.csem`` and ``im.csem``, see :doc:`method`). Either file, or both, can be
-given; ``-csem_primary`` selects the one used.
+given. ``-csem_primary`` selects the one used.
 
 ``-background_layers_file`` is a layered VTI model, one row per layer from top
-to bottom; ``#`` comments and blank lines are allowed:
+to bottom. ``#`` comments and blank lines are allowed:
 
 .. code-block::
 
@@ -215,7 +215,7 @@ or to a separate file (``-csem_background_file``).
 Input bundle (``-input_filename``, default ``input.h5``)
 --------------------------------------------------------
 ``utils/preprocess.py`` writes a single HDF5 bundle that the kernel reads in
-full. All modes share the same skeleton - mesh, model, order, and receivers;
+full. All modes share the same skeleton - mesh, model, order, and receivers.
 CSEM runs add ``/sources``, inverse runs also ``/observed`` and ``/im_meta``,
 MT runs ``/mt``, and time-domain runs ``/sources`` and ``/tdcsem``.
 
@@ -231,7 +231,7 @@ MT runs ``/mt``, and time-domain runs ``/sources`` and ``/tdcsem``.
      - The mesh, written by PETSc's DMPlex viewer into its own top-level groups
        (``topology``, ``topologies``, ``geometry``, ``labels``). The per-cell
        model - ``sigma_x, sigma_y, sigma_z`` plus the material id - is the
-       ``model_data`` Vec stored with them. Read back by the kernel; the exact
+       ``model_data`` Vec stored with them. Read back by the kernel. The exact
        nesting is PETSc's, not **PETGEM**'s.
    * - ``/order``
      - all
@@ -248,11 +248,11 @@ MT runs ``/mt``, and time-domain runs ``/sources`` and ``/tdcsem``.
        records of a transmitter are summed into one right-hand side and one
        ``/sources/src{k}`` output group (im.csem: one entry per frequency and
        transmitter). The optional ``type`` Vec holds 0 (electric dipole),
-       1 (magnetic dipole) or 2 (wire); without it every record is an
+       1 (magnetic dipole) or 2 (wire). Without it every record is an
        electric dipole
    * - ``/observed/<component>``
      - inverse
-     - Observed data, one dataset per component; the ``@error_level``
+     - Observed data, one dataset per component. The ``@error_level``
        attribute of ``/observed`` holds the relative noise level
        (``im.csem``), ``/observed/<component>_error`` the standard errors
        (``im.mt``)
@@ -327,7 +327,7 @@ Layout::
     ...
 
 Additional root attributes: ``num_sources``, ``frequency`` (the run's operating
-frequency), and ``formulation`` (``secondary``; absent for the total field).
+frequency), and ``formulation`` (``secondary``, absent for the total field).
 ``fields`` holds the total fields in both formulations.
 
 Per-source attributes (``/sources/src{k}``, ``k`` 1-based): ``frequency``,
@@ -335,14 +335,14 @@ Per-source attributes (``/sources/src{k}``, ``k`` 1-based): ``frequency``,
 ``azimuth_angle``.
 
 ``petgem.readResponses(path, source=k)`` returns the six fields of transmitter
-``k`` with its attributes; ``petgem.readAllResponses(path)`` returns all of
+``k`` with its attributes. ``petgem.readAllResponses(path)`` returns all of
 them (see :doc:`python_api`). Both take ``group="secondary_fields"``.
 
 Time-domain CSEM responses (``fm.tdcsem``)
 ******************************************
 Fields at every computed time step. Each field is a PETSc Vec with block size
 ``N_times``, stored as an ``[N_recv, N_times]`` dataset (with a trailing
-real/imaginary axis on complex builds; the imaginary part is zero).
+real/imaginary axis on complex builds. The imaginary part is zero).
 
 Layout::
 
@@ -370,7 +370,7 @@ fields of transmitter ``k`` as real arrays (see :doc:`python_api`).
 MT responses (``fm.mt``)
 ************************
 Fields of both polarizations and the MT transfer functions at the receivers.
-Every dataset is a complex PETSc Vec of length ``N_recv``; apparent resistivity
+Every dataset is a complex PETSc Vec of length ``N_recv``. Apparent resistivity
 and phase are real values stored in the real part.
 
 Layout::
@@ -388,7 +388,7 @@ Layout::
 Additional root attributes: ``frequency``, ``num_receivers``.
 
 The phase follows the :math:`e^{-i\omega t}` convention with :math:`z` up (a
-half-space gives ``phi_xy = 135``, ``phi_yx = -45``); see :doc:`method`.
+half-space gives ``phi_xy = 135``, ``phi_yx = -45``). See :doc:`method`.
 
 Inversion results (``im.csem``, ``im.mt``)
 ******************************************
@@ -413,12 +413,12 @@ the receivers, as in ``/observed/<component>``.
 ``rms_predicted`` is the RMS of all of them against the observed data.
 
 ``num_iterations`` counts accepted L-BFGS steps. ``num_objgrad_evaluations``
-counts objective-gradient evaluations and is the length of ``/rms_history``;
-it is larger because it includes rejected line-search trials, so
+counts objective-gradient evaluations and is the length of ``/rms_history``.
+It is larger because it includes rejected line-search trials, so
 ``/rms_history`` is not monotone.
 ``/grad_norm_history`` has one entry per accepted step, plus one for the
 starting model. It is the Euclidean norm of the gradient with respect to the
-model parameters; the run log prints it as ``|g|``, next to the ratio
+model parameters. The run log prints it as ``|g|``, next to the ratio
 ``|g|/|x|`` used by ``-im_gtol``.
 
 With ``-im_gradient_check`` the file holds only the check, one entry per
@@ -440,4 +440,4 @@ directory. If no step is accepted, ``iter0000`` holds the initial model::
 Each snapshot has one cell field, ``rho`` (resistivity in Ohm.m). The
 directory name is fixed, so runs that share an output directory overwrite each
 other's snapshots. A run on fewer ranks than a previous one leaves the extra
-pieces of the old run in place; clear the directory between runs.
+pieces of the old run in place. Clear the directory between runs.

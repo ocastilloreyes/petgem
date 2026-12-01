@@ -31,7 +31,7 @@ sys.modules.setdefault('petgem', _petgem_pkg)
 # https://www.sphinx-doc.org/en/master/usage/configuration.html#project-information
 
 project = 'PETGEM'
-copyright = '2025, Castillo-Reyes, Octavio'
+copyright = '2026, Castillo-Reyes, Octavio'
 author = 'Castillo-Reyes, Octavio'
 # The release is the version in include/version.h.
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'include', 'version.h')) as _header:

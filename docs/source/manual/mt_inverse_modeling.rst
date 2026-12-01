@@ -45,7 +45,7 @@ Materials with a non-zero ``fixed`` column in ``sigmas.txt`` (for example,
 air) are held fixed, as in ``im.csem``.
 
 Error model
------------
+~~~~~~~~~~~
 The misfit of datum :math:`d` is :math:`|(d_{obs} - d)/s|^2`, with the
 standard error
 
@@ -63,7 +63,7 @@ impedance floor is relative to :math:`|Z^{obs}_{ij}|`. A datum with a zero
 standard error stops the run.
 
 Fixed cells
------------
+~~~~~~~~~~~
 The boundary field of ``fm.mt`` on :math:`\Gamma_2`-:math:`\Gamma_5` is the 1D
 solution of the layered conductivity of those faces, and :math:`\Gamma_6`
 takes :math:`H = 0`. The cells with a face on :math:`\Gamma_2`-:math:`\Gamma_6`
@@ -135,10 +135,6 @@ Running
    # Run the inversion on the off-diagonal impedance and the tipper
    mpirun -n 4 build/im.mt -options_file params.txt -im_mt_components Zxy,Zyx,Tzx,Tzy
 
-   # Check the gradient
-   mpirun -n 4 build/im.mt -options_file params.txt -im_mt_components Tzx,Tzy \
-       -im_gradient_check -im_gradient_check_eps 1e-2,1e-3
-
 Output
 ------
 ``<output_dir>/<output_filename>.h5`` has the layout of the ``im.csem``
@@ -146,18 +142,51 @@ output, with ``simulation_type = im.mt``, one ``predicted_<component>``
 dataset per fitted transfer function and the ``error_floor_z`` and
 ``error_floor_t`` attributes in place of ``error_level``. See :doc:`formats`.
 
+Gradient check
+--------------
+``-im_gradient_check`` compares the adjoint gradient with central differences,
+as in ``im.csem`` (see :doc:`inverse_modeling`).
+
+.. code-block:: bash
+
+   # Check the gradient
+   mpirun -n 4 build/im.mt -options_file params.txt -im_mt_components Tzx,Tzy \
+       -im_gradient_check -im_gradient_check_eps 1e-2,1e-3
+
+.. _mt-inverse-examples:
+
 Examples
 --------
+Trapezoidal hill (``examples/im_mt_hill``)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 ``examples/im_mt_hill`` inverts synthetic data of the trapezoidal hill of
 ``examples/fm_mt_hill`` (Nam et al., 2007) at 244 sites and six frequencies
 from 1 Hz to 300 Hz, in two stages. In the first, the true model is the
 100 Ω·m earth and hill, the data are computed on the inversion mesh, with
-standard errors of 5 %, and the inversion starts from a 1000 Ω·m core; the
+standard errors of 5 %, and the inversion starts from a 1000 Ω·m core. The
 exact answer is 100 Ω·m. In the second, a 10 Ω·m block below the hill is
 recovered from data computed on a mesh that conforms to it, with standard
-errors of 2.5 %. Only the core volume of the inversion mesh is free;
-air and the earth around it are fixed through the ``fixed`` column of the
+errors of 2.5 %. Only the core volume of the inversion mesh is free.
+Air and the earth around it are fixed through the ``fixed`` column of the
 conductivity table. ``scripts/check_meshes.py`` measures the topographic
 signal, the modeling error of the inversion mesh, the signal of the block and
 the discretization error at the sites from the symmetry of the hill. The
 case ``README.md`` lists the steps.
+
+.. figure:: /_static/images/im_mt_hill_topo.png
+   :alt: True and recovered resistivity of the topo stage
+   :align: center
+   :width: 100%
+
+   Stage ``topo``: true (left) and recovered (right) resistivity at the last
+   step (iteration 70), section ``y = 0`` (top) and slice ``z = -250`` m
+   (bottom). RMS 16.32 at the 1000 Ω·m start, 0.999 at the end.
+
+.. figure:: /_static/images/im_mt_hill_block.png
+   :alt: True and recovered resistivity of the block stage
+   :align: center
+   :width: 100%
+
+   Stage ``block``: true (left) and recovered (right) resistivity at the last
+   step (iteration 3), section ``y = 0`` (top) and slice ``z = -750`` m
+   (bottom). Dashed lines: true block. RMS 1.27 at the start, 1.04 at the end.
