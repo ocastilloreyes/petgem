@@ -36,11 +36,14 @@ static inline PetscScalar iOmegaMu(PetscReal freq) {
 #define NUM_MATERIALS_ID_COMPONENTS 1  /**< Material-id components per cell. */
 #define FE_NODAL_MAX_ORDER          64 /**< Highest supported order; sizes the 1D factor tables. */
 
-/* Largest DOF counts over the input order range (order = 1..6). These size only
-   the small per-dof work arrays (O(dof) each, ~40 KB on the stack at order=6); the
-   O(dof^2) gradient work arrays are heap-allocated to the actual dof. */
-#define FEM_MAX_ND_DOF 216 /* order*(order+2)*(order+3)/2     at order=6 */
-#define FEM_MAX_H1_DOF 84  /* (order+1)*(order+2)*(order+3)/6 at order=6 */
+/**
+ * @brief Largest DOF counts per cell over the input orders (1 to 6).
+ *
+ * They size the per-DOF work arrays on the stack; the O(dof^2) gradient work
+ * arrays are allocated on the heap to the actual DOF count.
+ */
+#define FEM_MAX_ND_DOF 216 /**< Nédélec DOFs at order 6: order (order + 2) (order + 3) / 2. */
+#define FEM_MAX_H1_DOF 84  /**< Nodal (H1) DOFs at order 6: (order + 1) (order + 2) (order + 3) / 6. */
 
 /**
  * @brief Inversion-kernel array caps (compile-time constants).
