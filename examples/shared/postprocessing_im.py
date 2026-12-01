@@ -9,10 +9,10 @@ a console summary of the model at the plotted iterations.
 
 One EPS (and PNG) per panel:
 
-  im_rms.eps  im_rms_legend.eps                         RMS per evaluation
-  im_section_iterNNNN.eps  im_section_colorbar.eps      model section per iteration
+  im_rms.eps                  RMS per evaluation, with its legend
+  im_section_iterNNNN.eps     model section per iteration, with its colorbar
 
-Encoding: colour = log10 resistivity (CMAP_RHO), dashed outline = true body,
+Encoding: color = log10 resistivity (CMAP_RHO), dashed outline = true body,
 dotted line = target RMS (black) and RMS of the true model (gray).
 
 Usage (optionally write the panels somewhere else, e.g. docs/source/_static):
@@ -30,21 +30,16 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.collections import PolyCollection
-from matplotlib.lines import Line2D
+from matplotlib.ticker import FormatStrFormatter, NullFormatter
+
+import plot_style
 
 # --- figure format -------------------
-SIZE_MARKER = 5
-SIZE_FONT = 11
-LINE_WIDTH = 2
-matplotlib.rcParams['text.usetex'] = True
-matplotlib.rcParams['font.family'] = 'Serif'
-matplotlib.rcParams['font.size'] = SIZE_FONT
-COLORS_FIELDS = ['#E41A1C', '#377EB8', '#4DAF4A', '#984EA3', '#FF7F00', '#FFFF33', '#A65628']
-FIG_SIZE_PANEL = (4.5, 3.5)             # one panel
-FIG_SIZE_LEGEND = (9.0, 0.6)            # legend strip, width of a two-panel row
+LINE_WIDTH = plot_style.LINE_WIDTH
+plot_style.apply()
+FIG_SIZE_PANEL = plot_style.FIG_SIZE_PANEL
 DPI_EPS = 1200
-DPI_PNG = 150
-CMAP_RHO = 'RdYlBu'                     # red = conductive, blue = resistive
+CMAP_RHO = plot_style.CMAP_RHO
 LOG_RHO_RANGE = (1.0, 3.0)              # 10 to 1000 ohm.m
 CONDUCTOR = 30.0                        # ohm.m, as in analyze_inversion.py
 RESISTOR = 250.0                        # ohm.m, as in analyze_inversion.py
@@ -62,7 +57,6 @@ EDGES = [(0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3)]
 
 FIG_RMS = "im_rms.eps"
 FIG_SECTION = "im_section_iter{:04d}.eps"
-FIG_LEGEND = {"rms": "im_rms_legend.eps", "section": "im_section_colorbar.eps"}
 
 
 def load_result(run_dir):
@@ -153,63 +147,32 @@ def save(fig, out, outdir):
     eps = os.path.join(outdir, out)
     png = eps.replace(".eps", ".png")
     fig.savefig(eps, format="eps", dpi=DPI_EPS, bbox_inches="tight")
-    fig.savefig(png, dpi=DPI_PNG, bbox_inches="tight")
+    plot_style.save(fig, png)
     plt.close(fig)
     print(f"wrote {eps} and {png}")
-
-
-def legend_strip(handles, out, outdir, ncol):
-    """Legend-only EPS of the width of a two-panel row; ncol shrinks until it fits."""
-    width = FIG_SIZE_LEGEND[0]
-    fig = plt.figure(figsize=(width, 2.0))
-    while True:
-        leg = fig.legend(handles=handles, loc='center', ncol=ncol,
-                         fontsize=SIZE_FONT, frameon=True)
-        fig.canvas.draw()
-        bbox = leg.get_window_extent().transformed(fig.dpi_scale_trans.inverted())
-        if bbox.width <= width - 0.1 or ncol <= 1:
-            break
-        leg.remove()
-        ncol -= 1
-    fig.set_size_inches(width, bbox.height + 0.15)
-    save(fig, out, outdir)
-
-
-def colorbar_strip(out, outdir):
-    """Colorbar-only EPS of the width of a two-panel row."""
-    fig, ax = plt.subplots(figsize=FIG_SIZE_LEGEND, constrained_layout=True)
-    sm = plt.cm.ScalarMappable(cmap=CMAP_RHO, norm=plt.Normalize(*LOG_RHO_RANGE))
-    cb = fig.colorbar(sm, cax=ax, orientation='horizontal')
-    cb.set_label(r'$\log_{10}\rho$ ($\Omega\cdot$m)')
-    save(fig, out, outdir)
 
 
 def figure_rms(rms, target, rms_true, outdir):
     """RMS of every objective-gradient evaluation."""
     fig, ax = panel()
     ev = np.arange(len(rms))
-    ax.semilogy(ev, rms, color=COLORS_FIELDS[1], marker='o', linestyle='-',
-                markersize=SIZE_MARKER, markerfacecolor=COLORS_FIELDS[1],
-                markeredgecolor='k', linewidth=LINE_WIDTH, zorder=3)
-    ax.axhline(target, color='k', linestyle=':', linewidth=LINE_WIDTH, zorder=1)
+    ax.semilogy(ev, rms, label=r'\texttt{im.csem}', **plot_style.computed(1))
+    ax.axhline(target, color='k', linestyle=':', linewidth=LINE_WIDTH, zorder=1,
+               label=rf'Target RMS $= {target:g}$')
     if rms_true is not None:
-        ax.axhline(rms_true, color='gray', linestyle=':', linewidth=LINE_WIDTH, zorder=1)
+        ax.axhline(rms_true, color='gray', linestyle=':', linewidth=LINE_WIDTH, zorder=1,
+                   label=rf'RMS of the true model $= {rms_true:g}$')
     ax.set_xlabel(r'Evaluation')
     ax.set_ylabel(r'RMS')
     ax.set_xlim(0, len(rms))
-    ax.grid(True, which='major', linestyle=':', linewidth=0.6, zorder=0)
+    lo, hi = ax.get_ylim()
+    ax.set_yticks([t for t in (1, 2, 5, 10, 20, 50, 100) if lo <= t <= hi])
+    ax.yaxis.set_major_formatter(FormatStrFormatter('%g'))
+    ax.yaxis.set_minor_formatter(NullFormatter())
+    ax.grid(True, zorder=0, **plot_style.GRID)
     ax.set_axisbelow(True)
+    ax.legend(loc='upper right')
     save(fig, FIG_RMS, outdir)
-
-    handles = [Line2D([], [], color=COLORS_FIELDS[1], marker='o', linestyle='-',
-                      markersize=SIZE_MARKER, markeredgecolor='k',
-                      linewidth=LINE_WIDTH, label=r'\texttt{im.csem}'),
-               Line2D([], [], color='k', linestyle=':', linewidth=LINE_WIDTH,
-                      label=rf'Target RMS $= {target:g}$')]
-    if rms_true is not None:
-        handles.append(Line2D([], [], color='gray', linestyle=':', linewidth=LINE_WIDTH,
-                              label=rf'RMS of the true model $= {rms_true:g}$'))
-    legend_strip(handles, FIG_LEGEND["rms"], outdir, ncol=3)
 
 
 def figure_section(verts, rho, it, case, bodies, outdir):
@@ -233,6 +196,10 @@ def figure_section(verts, rho, it, case, bodies, outdir):
     ax.set_aspect('equal')
     ax.set_xlabel(rf'${AXIS_NAME[keep[0]]}$ (m)')
     ax.set_ylabel(rf'${AXIS_NAME[keep[1]]}$ (m)')
+    cb = fig.colorbar(pc, ax=ax, orientation='horizontal')
+    cb.set_label(r'$\log_{10}\rho$ ($\Omega\cdot$m)')
+    (u0, u1), (v0, v1) = case["extent"][keep[0]], case["extent"][keep[1]]
+    plot_style.fit_height(fig, ax, (v1 - v0) / (u1 - u0))
     save(fig, FIG_SECTION.format(it), outdir)
 
 
@@ -270,4 +237,3 @@ if __name__ == "__main__":
     figure_rms(rms, target, rms_true, outdir)
     for it, (verts, rho) in iters.items():
         figure_section(verts, rho, it, CASES[name], bodies, outdir)
-    colorbar_strip(FIG_LEGEND["section"], outdir)

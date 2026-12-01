@@ -2,8 +2,8 @@
 Installation
 ============
 
-**PETGEM** is built with ``make`` against an existing PETSc installation. It
-targets Linux; a Docker image with the full dependency stack is provided.
+**PETGEM** is built with ``make`` against an existing PETSc installation. It targets Linux
+systems. A Docker image with the full dependency stack is provided.
 
 Requirements
 ------------
@@ -28,7 +28,7 @@ Requirements
 - ``doxygen`` plus the packages in ``docs/requirements.txt`` - optional, to
   build the documentation.
 
-``PETSC_DIR`` and ``PETSC_ARCH`` must be set; the Makefile stops with an
+``PETSC_DIR`` and ``PETSC_ARCH`` must be set. The Makefile stops with an
 explicit error if ``PETSC_DIR`` does not point at a PETSc installation.
 
 Docker

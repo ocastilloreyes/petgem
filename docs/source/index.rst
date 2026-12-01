@@ -81,11 +81,8 @@ HDF5 input bundle that the kernels read and reads their results.
    :caption: Forward modeling:
 
    manual/fd_modeling
-   manual/fd_examples
    manual/td_modeling
-   manual/td_examples
    manual/mt_modeling
-   manual/mt_examples
 
 .. raw:: latex
 
@@ -96,7 +93,6 @@ HDF5 input bundle that the kernels read and reads their results.
    :caption: Inverse modeling:
 
    manual/inverse_modeling
-   manual/inverse_examples
    manual/mt_inverse_modeling
 
 .. raw:: latex

@@ -30,12 +30,13 @@ import argparse
 import os
 import sys
 
-import matplotlib
 import matplotlib.pyplot as plt
 import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "utils"))
 import functions as petgem  # noqa: E402
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "shared"))
+import plot_style  # noqa: E402
 
 
 # Default case dir = the example root (this script lives in <case>/scripts/).
@@ -91,16 +92,15 @@ def main():
 
     fig_name = args.figure_filename or f"outputs/figure_p{run_order}.png"
     fig_path = os.path.join(args.case_dir, fig_name)
-    matplotlib.rcParams['font.family'] = 'Serif'
-    plt.figure(figsize=(8, 4))
-    plt.semilogy(x_coords, np.abs(ref), label='Reference', linewidth=2)
-    plt.semilogy(x_coords, np.abs(Ex),  label='PETGEM',    linewidth=2,
-                 marker='o', linestyle='', markersize=6)
-    plt.xlabel('x (m)')
-    plt.ylabel('|Ex| (V/m)')
-    plt.title(f'{CASE_NAME} - order={run_order}')
-    plt.legend()
-    plt.savefig(fig_path, dpi=300)
+    plot_style.apply()
+    fig, ax = plt.subplots(figsize=plot_style.FIG_SIZE_WIDE, constrained_layout=True)
+    ax.semilogy(x_coords, np.abs(ref), label='Reference', **plot_style.REFERENCE)
+    ax.semilogy(x_coords, np.abs(Ex), label=r'\texttt{fm.csem}', **plot_style.samples(1))
+    ax.set_xlabel(r'$x$ (m)')
+    ax.set_ylabel(r'$|E_x|$ (V/m)')
+    ax.grid(True, **plot_style.GRID)
+    ax.legend(loc='upper right')
+    plot_style.save(fig, fig_path)
 
     if nrmsd < args.tolerance:
         print(f"\n  {CASE_NAME} PASSED (NRMSD < {args.tolerance})")

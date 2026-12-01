@@ -6,7 +6,7 @@ The kernels solve a complex-symmetric system (see :doc:`method`) with PETSc,
 so any ``KSP``/``PC`` option can go in the parameter file or on the command
 line. ``fm.csem`` and ``fm.mt`` solve all their right-hand sides in one call
 (transmitters, or the two MT polarizations). ``im.csem`` and ``im.mt`` reuse
-one solver for the forward and adjoint solves of each frequency; ``im.mt``
+one solver for the forward and adjoint solves of each frequency. ``im.mt``
 solves the two polarizations in one call. ``fm.tdcsem`` sets up one
 solver per time step size and reuses it for every step of that size.
 
@@ -24,7 +24,7 @@ BDDC:
    -pc_bddc_coarse_pc_type lu
 
 ``im.csem`` adds ``-ksp_rtol 1.0e-10``, because the adjoint solution enters the
-gradient; ``im.mt`` with BDDC needs the same tolerance. ``fm.tdcsem`` with BDDC also needs ``-ksp_rtol 1.0e-10``: with
+gradient. ``im.mt`` with BDDC needs the same tolerance. ``fm.tdcsem`` with BDDC also needs ``-ksp_rtol 1.0e-10``: with
 ``1e-8`` the solver error accumulates over the time steps.
 
 When the operator is ``MATIS`` (``-dm_mat_type is``), **PETGEM** sets the

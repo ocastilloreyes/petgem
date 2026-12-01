@@ -57,7 +57,7 @@ position:
    b_j = N_j(x_s)\cdot p .
 
 Receiver responses are obtained by interpolating the solution :math:`e` at the
-receiver positions; the magnetic components are recovered from
+receiver positions. The magnetic components are recovered from
 :math:`\nabla \times E`. The system is solved with PETSc (see :doc:`solver`).
 
 Secondary-field formulation
@@ -97,7 +97,7 @@ model (``-csem_primary``) is one of:
   Hunziker et al. (2015) and the 201-point Hankel filter of Key (2009)
   (``src/csem_layered.c``). :math:`\sigma_b` of a cell is the layer at its
   centroid. :math:`e_p` takes the degrees of freedom of the interpolant of
-  each cell; a degree of freedom shared by several cells takes their average.
+  each cell. A degree of freedom shared by several cells takes their average.
   A receiver on a layer interface takes the layer of the cell that
   interpolates :math:`e_s` at it, so that the normal component of
   :math:`E_p` and :math:`Q_E\, e_s` belong to the same side.
@@ -145,12 +145,12 @@ Euler (``-tdcsem_scheme be``). Before the first step :math:`e` and :math:`s`
 keep their initial values :math:`e(t_0)` and :math:`s(t_0)`.
 
 :math:`K` and :math:`M_\sigma` are assembled once (``assembleMaxwellOperator``
-and ``refillMassMatrix``). The operator is real; on a complex PETSc build the solution
+and ``refillMassMatrix``). The operator is real. On a complex PETSc build the solution
 has a zero imaginary part.
 
 The time step is adapted by step doubling. After ``-tdcsem_atsd_steps`` steps
 at :math:`\Delta t`, one step of :math:`2\Delta t` is compared with the two
-steps of :math:`\Delta t` that cover the same interval; the doubling is
+steps of :math:`\Delta t` that cover the same interval. The doubling is
 accepted when
 
 .. math::
@@ -162,7 +162,7 @@ with :math:`r` = ``-tdcsem_atsd_rtol`` and
 are in the null space of :math:`K` and do not enter the test. The solution
 carried forward is always the :math:`\Delta t` one. The BDF2 step of :math:`2\Delta t` uses :math:`e(t)`
 and :math:`e(t - 2\Delta t)`. A rejected :math:`2\Delta t` operator is kept
-for the next trial; after an accepted doubling, the replaced operator is
+for the next trial. After an accepted doubling, the replaced operator is
 refilled with :math:`K + a_0\mu/(4\Delta t)\,M_\sigma` as the next trial.
 At the receivers, :math:`E` is interpolated and
 :math:`\partial B/\partial t = -\nabla\times E`.
@@ -213,7 +213,7 @@ of the frequency-domain CSEM problem,
 
 the total field solves :math:`a(E, v) = l(v)` for all test functions, with no
 constrained boundary DOFs (``PETGEM_BC_NATURAL``). The matrix is the same
-:math:`A` assembled by ``assembleMaxwellOperator``; the right-hand side is the
+:math:`A` assembled by ``assembleMaxwellOperator``. The right-hand side is the
 boundary integral, assembled by ``assembleMtBoundaryRhs`` (``src/mt.c``) with a
 triangle quadrature on every boundary face.
 
@@ -233,7 +233,7 @@ conductivity profile :math:`\sigma(z)` of the lateral faces, with
    \quad (\texttt{-mt\_1d\_equation h}).
 
 Both are solved with linear finite elements, with nodes at every interface of
-the profile. Within a layer the two equations coincide; they differ in the
+the profile. Within a layer the two equations coincide. They differ in the
 interface condition (:math:`H'` continuous, or :math:`\rho H'` continuous) and
 therefore in the air, where the second gives the nearly constant magnetic field
 of a plane wave. For a 1D model the second equation makes the boundary data
@@ -273,7 +273,7 @@ Frequency-domain CSEM inverse problem
 where :math:`\rho_0` is the starting model and :math:`S` the neighbor
 smoother: on a free cell, the average over the cells that share a vertex with
 it, with weights :math:`1/d` (:math:`d` the distance between centroids) and
-no self-weight; on a fixed cell, the identity. The neighbors of a free cell
+no self-weight. On a fixed cell, the identity. The neighbors of a free cell
 include the fixed cells, which keep :math:`x = 0`. The objective is
 
 .. math::

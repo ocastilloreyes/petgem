@@ -109,46 +109,54 @@ def data_fit(result, bundle):
     return float(total), stored, per_comp, per_freq
 
 
-def figure(stage, centroids, rho, it, path):
+def figure(stage, centroids, rho, path):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     from matplotlib.patches import Rectangle
+    import plot_style
 
-    xs = np.arange(-CORE, CORE + 1.0, 50.0)
-    zs = np.arange(-CORE, 451.0, 25.0)
+    plot_style.apply()
+    ztop = 600.0
+    xs = np.arange(-CORE + 12.5, CORE, 25.0)
+    zs = np.arange(-CORE + 12.5, ztop, 25.0)
     sec = np.stack(np.broadcast_arrays(xs[:, None], np.zeros((1, 1)), zs[None, :]), -1)
     z0 = SLICE[stage]
     slc = np.stack(np.broadcast_arrays(xs[:, None], xs[None, :], np.full((1, 1), z0)), -1)
     air = sec[..., 2] > surface(sec[..., 0], sec[..., 1])
+    inside = (np.abs(centroids[:, 0]) <= CORE) & (np.abs(centroids[:, 1]) <= CORE) & (centroids[:, 2] >= -CORE)
     panels = []
-    for name, pts in (("section y = 0", sec), (f"slice z = {z0:g} m", slc)):
+    for pts in (sec, slc):
         true = true_log10(stage, pts[..., 0], pts[..., 1], pts[..., 2])
-        inv = np.log10(nearest(centroids, rho, pts))
+        inv = np.log10(nearest(centroids[inside], rho[inside], pts))
         if pts is sec:
             true[air], inv[air] = np.nan, np.nan
-        panels.append((name, true, inv))
+        panels.append((true, inv))
 
-    fig, axes = plt.subplots(2, 2, figsize=(10, 8), constrained_layout=True)
-    kw = dict(cmap="RdBu", vmin=0.5, vmax=3.5, interpolation="nearest")
+    fig, axes = plt.subplots(2, 2, figsize=(plot_style.FIG_WIDTH, plot_style.FIG_WIDTH),
+                             gridspec_kw={"height_ratios": [(ztop + CORE) / (2.0 * CORE), 1.0]},
+                             constrained_layout=True)
+    kw = dict(cmap=plot_style.CMAP_RHO, vmin=0.5, vmax=3.5, interpolation="nearest")
     (x0, x1), (y0, y1), (bz0, bz1) = BLOCK
-    for r, (name, true, inv) in enumerate(panels):
-        for c, (label, v) in enumerate((("true", true), (f"im.mt, iteration {it}", inv))):
+    for r, (true, inv) in enumerate(panels):
+        for c, v in enumerate((true, inv)):
             ax = axes[r, c]
             if r == 0:
-                im = ax.imshow(v.T, extent=[xs[0], xs[-1], zs[0], zs[-1]], origin="lower", aspect="auto", **kw)
-                ax.plot(xs, surface(xs, 0.0 * xs), "k-", lw=0.8)
-                ax.set_xlabel("x east (m)"); ax.set_ylabel("z up (m)")
+                im = ax.imshow(v.T, extent=[-CORE, CORE, -CORE, ztop], origin="lower", **kw)
+                ax.plot(xs, surface(xs, 0.0 * xs), "k-", lw=1.0)
+                ax.set_xlabel(r"$x$ (m)"); ax.set_ylabel(r"$z$ (m)")
                 if stage == "block":
-                    ax.add_patch(Rectangle((x0, bz0), x1 - x0, bz1 - bz0, fill=False, ls="--", lw=1, ec="k"))
+                    ax.add_patch(Rectangle((x0, bz0), x1 - x0, bz1 - bz0, fill=False, ls="--", lw=1.2, ec="k"))
             else:
-                im = ax.imshow(v.T, extent=[xs[0], xs[-1], xs[0], xs[-1]], origin="lower", **kw)
-                ax.set_xlabel("x east (m)"); ax.set_ylabel("y north (m)")
+                im = ax.imshow(v.T, extent=[-CORE, CORE, -CORE, CORE], origin="lower", **kw)
+                ax.set_xlabel(r"$x$ (m)"); ax.set_ylabel(r"$y$ (m)")
                 if stage == "block":
-                    ax.add_patch(Rectangle((x0, y0), x1 - x0, y1 - y0, fill=False, ls="--", lw=1, ec="k"))
-            ax.set_title(f"{name}: {label}", fontsize=9)
-    fig.colorbar(im, ax=axes, shrink=0.6, label="log10 resistivity (ohm m)")
-    fig.savefig(path, dpi=110)
+                    ax.add_patch(Rectangle((x0, y0), x1 - x0, y1 - y0, fill=False, ls="--", lw=1.2, ec="k"))
+    fig.colorbar(im, ax=axes, orientation="horizontal", shrink=0.5, label=r"$\log_{10}\rho$ ($\Omega\cdot$m)")
+    fig.align_ylabels(axes[:, 0])
+    fig.align_ylabels(axes[:, 1])
+    plot_style.fit_height(fig, axes[1, 0], 1.0)
+    plot_style.save(fig, path)
 
 
 def main():
@@ -240,7 +248,7 @@ def main():
     metrics["profile"] = {"z": zp.tolist(), "true": tprof.tolist(), "immt": prof.tolist()}
 
     try:
-        figure(args.stage, centroids, rho[near], it, os.path.join(run_dir, "hill_sections.png"))
+        figure(args.stage, centroids, rho[near], os.path.join(run_dir, "hill_sections.png"))
         print(f"wrote {os.path.join(run_dir, 'hill_sections.png')}")
     except ImportError:
         print("matplotlib not available: no figure")
