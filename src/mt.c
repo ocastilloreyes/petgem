@@ -150,7 +150,7 @@ PetscErrorCode readMtParams(MtParams *mtParams) {
   PetscFunctionBeginUser;
 
   const char *equations[] = {"paper", "h"};
-  PetscInt    equation    = MT_1D_EQUATION_PAPER;
+  PetscInt    equation    = MT_1D_EQUATION_H;
 
   mtParams->refine1D = 10;
 

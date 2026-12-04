@@ -38,9 +38,10 @@ Kernel options
 ``fm.mt`` takes the common options of :doc:`overview` and:
 
 - ``-mt_1d_equation <paper|h>`` - equation of the 1D boundary field.
-  ``paper`` (default) is Eq. (11) of `Castillo-Reyes et al. (2022)`_,
-  :math:`H'' + i\omega\mu\sigma H = 0`; ``h`` is
-  :math:`(\rho H')' + i\omega\mu H = 0`. See :doc:`method`.
+  ``h`` (default) is :math:`(\rho H')' + i\omega\mu H = 0`; ``paper`` is
+  Eq. (11) of `Castillo-Reyes et al. (2022)`_,
+  :math:`H'' + i\omega\mu\sigma H = 0`, used by ``examples/fm_mt_hill``.
+  See :doc:`method`.
 - ``-mt_1d_refine <n>`` - the 1D element size is the smallest 3D edge length
   on the lateral faces of each layer divided by ``n``. Default: 10.
 
@@ -82,10 +83,9 @@ A 100 Ω·m half-space under air at 10 Hz on a compact box (±1 km laterally,
 :doc:`testing`). With ``-mt_1d_equation h`` the boundary field is the exact 1D
 magnetic field of the model, and ``fm.mt`` returns
 :math:`\rho_{xy} = \rho_{yx} = 100` Ω·m and :math:`|\phi| = 45^\circ` to within
-0.01 % and 0.05° at order 2. On this compact box the default 1D
-equation by `Castillo-Reyes et al. (2022)`_
-gives 173-188 Ω·m. Moving the lateral boundaries to about five skin depths
-brings it to 0.3 % and 0.6°.
+0.01 % and 0.05° at order 2. On this compact box ``-mt_1d_equation paper``
+(`Castillo-Reyes et al. (2022)`_) gives 173-188 Ω·m. Moving the lateral
+boundaries to about five skin depths brings it to 0.3 % and 0.6°.
 
 Trapezoidal hill (``examples/fm_mt_hill``)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -132,8 +132,9 @@ compared in the first-quadrant convention of the references,
 
 Results
 ^^^^^^^
-Runs on MareNostrum 5 (112 MPI tasks, MUMPS) with the meshes and the default 1D
-equation by `Castillo-Reyes et al. (2022)`_. Median misfit against `EMMI3D`_:
+Runs on MareNostrum 5 (112 MPI tasks, MUMPS) with the meshes and the 1D
+equation by `Castillo-Reyes et al. (2022)`_ (``-mt_1d_equation paper``).
+Median misfit against `EMMI3D`_:
 
 .. list-table::
    :header-rows: 1

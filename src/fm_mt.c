@@ -37,7 +37,7 @@ REQUIRED\n\
 OPTIONAL  (defaults in brackets)\n\
   -order <1..6>              Override bundle basis order.\n\
   -mt_1d_refine <n>          1D element size = 3D edge / n    [10]\n\
-  -mt_1d_equation <e>        paper | h                    [paper]\n\
+  -mt_1d_equation <e>        paper | h                    [h]\n\
 \n\
 EXAMPLES\n\
   mpirun -n 96 ./fm.mt -options_file params.txt\n\

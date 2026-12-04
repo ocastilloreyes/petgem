@@ -228,9 +228,9 @@ conductivity profile :math:`\sigma(z)` of the lateral faces, with
 .. math::
 
    H'' + i\,\omega\,\mu\,\sigma(z)\, H = 0
-   \quad\text{(default)}, \qquad
+   \quad (\texttt{-mt\_1d\_equation paper}), \qquad
    (\rho H')' + i\,\omega\,\mu\, H = 0, \;\; \rho = 1/\sigma
-   \quad (\texttt{-mt\_1d\_equation h}).
+   \quad\text{(default)}.
 
 Both are solved with linear finite elements, with nodes at every interface of
 the profile. Within a layer the two equations coincide. They differ in the
