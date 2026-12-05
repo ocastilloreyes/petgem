@@ -35,15 +35,8 @@ with one frequency in Hz (``#`` comments allowed):
 
 Kernel options
 --------------
-``fm.mt`` takes the common options of :doc:`overview` and:
-
-- ``-mt_1d_equation <paper|h>`` - equation of the 1D boundary field.
-  ``h`` (default) is :math:`(\rho H')' + i\omega\mu H = 0`; ``paper`` is
-  Eq. (11) of `Castillo-Reyes et al. (2022)`_,
-  :math:`H'' + i\omega\mu\sigma H = 0`, used by ``examples/fm_mt_hill``.
-  See :doc:`method`.
-- ``-mt_1d_refine <n>`` - the 1D element size is the smallest 3D edge length
-  on the lateral faces of each layer divided by ``n``. Default: 10.
+``fm.mt`` takes the common options of :doc:`overview`. The 1D boundary field
+has no options (see :doc:`method`).
 
 Parameter file
 --------------
@@ -80,12 +73,9 @@ Half-space (``tests/mt``)
 ~~~~~~~~~~~~~~~~~~~~~~~~~
 A 100 Ω·m half-space under air at 10 Hz on a compact box (±1 km laterally,
 2 km of air, skin depth ≈ 1.6 km), used by the test suite (see
-:doc:`testing`). With ``-mt_1d_equation h`` the boundary field is the exact 1D
-magnetic field of the model, and ``fm.mt`` returns
-:math:`\rho_{xy} = \rho_{yx} = 100` Ω·m and :math:`|\phi| = 45^\circ` to within
-0.01 % and 0.05° at order 2. On this compact box ``-mt_1d_equation paper``
-(`Castillo-Reyes et al. (2022)`_) gives 173-188 Ω·m. Moving the lateral
-boundaries to about five skin depths brings it to 0.3 % and 0.6°.
+:doc:`testing`). The boundary field is the exact 1D magnetic field of the
+model, and ``fm.mt`` returns :math:`\rho_{xy} = \rho_{yx} = 100` Ω·m and
+:math:`|\phi| = 45^\circ` to within 0.01 % and 0.05° at order 2.
 
 Trapezoidal hill (``examples/fm_mt_hill``)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -132,8 +122,7 @@ compared in the first-quadrant convention of the references,
 
 Results
 ^^^^^^^
-Runs on MareNostrum 5 (112 MPI tasks, MUMPS) with the meshes and the 1D
-equation by `Castillo-Reyes et al. (2022)`_ (``-mt_1d_equation paper``).
+Runs on MareNostrum 5 (MUMPS) with the meshes of `Castillo-Reyes et al. (2022)`_.
 Median misfit against `EMMI3D`_:
 
 .. list-table::
@@ -146,40 +135,42 @@ Median misfit against `EMMI3D`_:
      - p = 2, ρ_xy / ρ_yx (%)
      - p = 2, φ_xy / φ_yx (deg)
    * - 1
-     - 2.45 / 4.73
-     - 6.31 / 5.99
-     - 2.73 / 5.36
-     - 6.48 / 6.20
+     - 15.98 / 16.22
+     - 0.10 / 0.15
+     - 16.35 / 16.80
+     - 0.23 / 0.29
    * - 2
-     - 2.34 / 2.00
-     - 1.78 / 1.57
-     - 1.60 / 0.97
-     - 1.91 / 1.72
+     - 1.63 / 1.51
+     - 0.76 / 0.80
+     - 0.98 / 0.49
+     - 0.67 / 0.70
    * - 4
-     - 1.21 / 1.06
-     - 0.67 / 0.67
-     - 0.49 / 0.20
-     - 0.75 / 0.74
+     - 0.75 / 0.60
+     - 0.07 / 0.08
+     - 0.70 / 0.41
+     - 0.00 / 0.00
    * - 6
-     - 0.95 / 0.79
-     - 0.32 / 0.30
-     - 0.51 / 0.21
-     - 0.38 / 0.38
+     - 0.77 / 0.65
+     - 0.07 / 0.09
+     - 0.62 / 0.38
+     - 0.00 / 0.01
    * - 8
-     - 0.95 / 0.69
-     - 0.16 / 0.17
-     - 0.58 / 0.16
-     - 0.23 / 0.22
+     - 0.87 / 0.62
+     - 0.07 / 0.07
+     - 0.61 / 0.41
+     - 0.00 / 0.01
    * - 10
-     - 0.77 / 0.63
-     - 0.08 / 0.10
-     - 0.62 / 0.29
-     - 0.15 / 0.15
+     - 0.74 / 0.66
+     - 0.07 / 0.09
+     - 0.64 / 0.37
+     - 0.00 / 0.01
 
 With ``nskin = 10``, ``fm.mt`` and the published responses differ by at most
-0.53 % in apparent resistivity and 0.25° in phase over the 41 stations, for
-both orders. With small domains the boundary error appears mostly in the phase
-(about 6° low at ``nskin = 1``) and vanishes as the boundaries move away.
+0.44 % in apparent resistivity and 0.24° in phase over the 41 stations, for
+both orders. With ``nskin = 1`` the apparent resistivity is about 16 % low and
+the phase is within 0.3°; from ``nskin = 2`` both are within 1.7 % and 0.8°.
+The published responses, computed with Eq. (11) of the paper, are within
+2.5-5.4 % in apparent resistivity and about 6° low in phase at ``nskin = 1``.
 
 .. figure:: /_static/images/mt_hill_p2.png
    :alt: Apparent resistivity and phase of fm.mt and EMMI3D along the profile

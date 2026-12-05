@@ -86,7 +86,6 @@ im_mt_hill/
 │   ├── sigmas_start_topo.txt   starting model of the topo stage
 │   └── sigmas_start_block.txt  starting model of the block stage
 ├── configs/
-│   ├── params_fm.txt           fm.mt options
 │   ├── params_im.txt           im.mt options of both stages
 │   ├── params_im_topo.txt      bundle, output directory and RMS target, topo
 │   ├── params_im_block.txt     the same, block

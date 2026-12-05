@@ -36,8 +36,6 @@ REQUIRED\n\
 \n\
 OPTIONAL  (defaults in brackets)\n\
   -order <1..6>              Override bundle basis order.\n\
-  -mt_1d_refine <n>          1D element size = 3D edge / n    [10]\n\
-  -mt_1d_equation <e>        paper | h                    [h]\n\
 \n\
 EXAMPLES\n\
   mpirun -n 96 ./fm.mt -options_file params.txt\n\
@@ -63,7 +61,7 @@ int runMtForward(int argc, char **argv) {
   Mt1DProfile  profile;
   Mt1DField    field;
   PetgemParams params;
-  MtParams     mtParams;
+  MtParams     mtParams = {.refine1D = MT_1D_REFINE};
   Grid         grid;
   PetscScalar  constFactor;
   SolveInfo    solveInfo;
@@ -76,7 +74,6 @@ int runMtForward(int argc, char **argv) {
   /* Parse user parameters */
   PetscCall(beginPhase(&run, PHASE_PARSE));
   PetscCall(readPetgemParams(&params));
-  PetscCall(readMtParams(&mtParams));
   PetscCall(endPhase(&run, PHASE_PARSE));
   if (run.helpRequested) {
     PetscCall(endHelpRun(&run));

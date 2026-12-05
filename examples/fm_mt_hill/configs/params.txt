@@ -2,9 +2,6 @@
 # on the AIJ operator. The input bundle and the output stem are given on the
 # command line by scripts/run_fm.slurm.
 
--mt_1d_equation   paper
--mt_1d_refine     10
-
 -dm_mat_type                 aij
 -ksp_type                    preonly
 -pc_type                     lu

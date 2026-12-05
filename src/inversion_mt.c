@@ -149,10 +149,9 @@ static PetscErrorCode mtRhsSetup(void *ctx, InversionContext *c) {
  */
 static PetscErrorCode mtRhsLog(void *ctx, InversionContext *c) {
   PetscFunctionBeginUser;
-  MtRhs             *r        = (MtRhs *)ctx;
-  const MtParams    *mtParams = &r->imMtParams->mt;
-  const Mt1DProfile *profile  = &r->profile;
-  MPI_Comm           comm     = PetscObjectComm((PetscObject)c->dm);
+  MtRhs             *r       = (MtRhs *)ctx;
+  const Mt1DProfile *profile = &r->profile;
+  MPI_Comm           comm    = PetscObjectComm((PetscObject)c->dm);
   PetscInt           numFaces, numFacesGlobal;
 
   PetscCall(ISGetLocalSize(r->faces, &numFaces));
@@ -160,8 +159,6 @@ static PetscErrorCode mtRhsLog(void *ctx, InversionContext *c) {
   PetscCall(logSection(comm, "MT"));
   PetscCall(logKvStr(comm, "Polarizations", "x, y"));
   PetscCall(logKvInt(comm, "Boundary faces", numFacesGlobal));
-  PetscCall(logKvStr(comm, "1D equation", mtParams->equation1D == MT_1D_EQUATION_PAPER ? "H'' + iωμσH = 0" : "(ρH')' + iωμH = 0"));
-  PetscCall(logKvInt(comm, "1D refinement", mtParams->refine1D));
   PetscCall(logKvInt(comm, "1D nodes (last freq.)", r->numNodes1D));
   PetscCall(logKvInt(comm, "1D layers", profile->numLayers));
   for (PetscInt l = profile->numLayers - 1; l >= 0; l--) {
@@ -353,7 +350,7 @@ static PetscErrorCode mtWriteAttributes(void *ctx, PetscViewer viewer) {
 }
 
 /**
- * @brief Reads the MT inversion options and the 1D boundary options.
+ * @brief Reads the MT inversion options.
  *
  * Defaults: components Zxx, Zxy, Zyx, Zyy; floors 0.05 (impedance) and 0.02
  * (tipper); no core box.
@@ -361,7 +358,7 @@ static PetscErrorCode mtWriteAttributes(void *ctx, PetscViewer viewer) {
 PetscErrorCode readImMtParams(ImMtParams *imMtParams) {
   PetscFunctionBeginUser;
   PetscCall(PetscMemzero(imMtParams, sizeof(*imMtParams)));
-  PetscCall(readMtParams(&imMtParams->mt));
+  imMtParams->mt.refine1D   = MT_1D_REFINE;
   imMtParams->numComponents = MT_NUM_IMPEDANCE;
   for (PetscInt i = 0; i < MT_NUM_IMPEDANCE; i++) imMtParams->components[i] = (MtTransfer)i;
   imMtParams->errorFloorZ = 0.05;

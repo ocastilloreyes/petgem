@@ -78,8 +78,7 @@ of :doc:`inverse_modeling` (``-im_max_iter``, ``-im_lbfgs_memory``,
 ``-im_lambda``, ``-im_gtol``, ``-im_rms_tol``, ``-im_rms_rtol``,
 ``-im_rms_stall_window``, ``-im_fixed_materials``,
 ``-im_snapshot_interval``, ``-im_observed_file``, ``-im_gradient_check``,
-``-im_gradient_check_eps``), the 1D options of ``fm.mt`` (``-mt_1d_refine``,
-``-mt_1d_equation``) and the following.
+``-im_gradient_check_eps``) and the following.
 
 .. list-table::
    :header-rows: 1

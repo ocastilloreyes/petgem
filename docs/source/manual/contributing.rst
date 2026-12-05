@@ -83,8 +83,8 @@ Generic input and output lives in ``io.c``. The physics-specific part lives in
 - ``PetgemParams`` holds the parameters common to all kernels (input bundle,
   output directory and stem, polynomial order). It is parsed by
   ``readPetgemParams()``. ``fm.csem`` and ``fm.mt`` use it directly (``fm.mt``
-  adds ``MtParams``, parsed by ``readMtParams()``. ``fm.tdcsem`` adds the
-  ``-tdcsem_*`` options). ``im.csem`` and ``im.mt`` embed one as
+  adds ``MtParams``, set from the bundle by ``loadMtSettings()``.
+  ``fm.tdcsem`` adds the ``-tdcsem_*`` options). ``im.csem`` and ``im.mt`` embed one as
   ``ImParams.common`` and extend it with the inversion-only controls, which
   ``readImParams()`` parses (``im.mt`` adds ``ImMtParams``, parsed by
   ``readImMtParams()``).

@@ -227,20 +227,18 @@ conductivity profile :math:`\sigma(z)` of the lateral faces, with
 
 .. math::
 
-   H'' + i\,\omega\,\mu\,\sigma(z)\, H = 0
-   \quad (\texttt{-mt\_1d\_equation paper}), \qquad
-   (\rho H')' + i\,\omega\,\mu\, H = 0, \;\; \rho = 1/\sigma
-   \quad\text{(default)}.
+   (\rho H')' + i\,\omega\,\mu\, H = 0, \qquad \rho = 1/\sigma.
 
-Both are solved with linear finite elements, with nodes at every interface of
-the profile. Within a layer the two equations coincide. They differ in the
-interface condition (:math:`H'` continuous, or :math:`\rho H'` continuous) and
-therefore in the air, where the second gives the nearly constant magnetic field
-of a plane wave. For a 1D model the second equation makes the boundary data
-exact on the lateral and top faces, so the response does not depend on the
-lateral extent of the box (the bottom must still be deep enough for
-:math:`H(z_{\min}) = 0`). The first needs boundaries several skin depths away
-from the survey, as studied by `Castillo-Reyes et al. (2022)`_.
+It is solved with linear finite elements, with nodes at every interface of the
+profile and an element size equal to the smallest 3D edge length of each layer
+divided by 10 (``MT_1D_REFINE``). :math:`\rho H'` is continuous at the
+interfaces, and in the air :math:`H` is the nearly constant magnetic field of a
+plane wave. For a 1D model the boundary data are exact on the lateral and top
+faces, so the response does not depend on the lateral extent of the box (the
+bottom must still be deep enough for :math:`H(z_{\min}) = 0`).
+`Castillo-Reyes et al. (2022)`_, Eq. (11), use
+:math:`H'' + i\omega\mu\sigma H = 0`, with :math:`H'` continuous at the
+interfaces, which needs boundaries several skin depths away from the survey.
 
 At each receiver, :math:`E` and :math:`H = \nabla\times E/(i\omega\mu)` of
 both polarizations give the impedance tensor and the tipper,

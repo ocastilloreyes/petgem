@@ -40,7 +40,7 @@ def _run(tmp_path, bundle, name, args, nprocs=2):
     if not path.exists():
         pytest.skip(f"{path} not present - run `bash tests/im_mt/build_bundle.sh` first")
     proc = run_kernel(binary, ["-input_filename", str(path), "-output_dir", str(tmp_path), "-output_filename", name,
-                               "-mt_1d_equation", "h", *args, *DIRECT_SOLVER], nprocs)
+                               *args, *DIRECT_SOLVER], nprocs)
     assert proc.returncode == 0, f"im.mt failed:\n{proc.stdout[-3000:]}\n{proc.stderr[-3000:]}"
     out = tmp_path / f"{name}.h5"
     assert out.exists(), "no im.mt output produced"

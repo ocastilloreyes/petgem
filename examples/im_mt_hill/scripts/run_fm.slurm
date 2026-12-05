@@ -72,7 +72,7 @@ echo "Loading environment from:  ${ENV_FILE}"
 
 source "${ENV_FILE}"
 
-srun --cpu-bind=core "${EXECUTABLE}" -options_file configs/params_fm.txt \
+srun --cpu-bind=core "${EXECUTABLE}" \
     -input_filename   "outputs/input_${MODEL}_f${FREQ}.h5" \
     -output_dir       "outputs/" \
     -output_filename  "${MODEL}_mt_f${FREQ}" \

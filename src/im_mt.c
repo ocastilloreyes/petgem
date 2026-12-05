@@ -59,8 +59,6 @@ MT DATA  (defaults in brackets)\n\
   -im_mt_error_floor_t <r>   Tipper floor, absolute         [0.02]\n\
   -im_mt_core_box <l>        xmin,xmax,ymin,ymax,zmin,zmax; cells\n\
                              with the centroid outside are fixed\n\
-  -mt_1d_refine <n>          1D element size = 3D edge / n    [10]\n\
-  -mt_1d_equation <e>        paper | h                    [h]\n\
 \n\
  /observed/<component> holds the observed Zij or Tzj [N_freq x\n\
  N_recv] (complex, NaN = missing); /observed/<component>_error,\n\

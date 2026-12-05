@@ -4,7 +4,7 @@
  * Date: 2026-10-09
  *
  * Description:
- * Magnetotelluric (MT) layer: run options, box-face classification, 1D
+ * Magnetotelluric (MT) layer: run settings, box-face classification, 1D
  * conductivity profile of the lateral faces, the 1D boundary field H(z), the
  * boundary right-hand side and the responses at the receivers.
  */
@@ -139,40 +139,10 @@ static PetscErrorCode computeImpedance(Vec fields[MT_NUM_POLARIZATIONS][NUM_RECE
 }
 
 /**
- * @brief Reads the MT options -mt_1d_refine and -mt_1d_equation.
- *
- * @param[out] mtParams  MT options.
- *
- * @return PetscErrorCode PETSC_SUCCESS on success,
- *         or a PETSc error code otherwise.
- */
-PetscErrorCode readMtParams(MtParams *mtParams) {
-  PetscFunctionBeginUser;
-
-  const char *equations[] = {"paper", "h"};
-  PetscInt    equation    = MT_1D_EQUATION_H;
-
-  mtParams->refine1D = 10;
-
-  PetscOptionsBegin(PETSC_COMM_WORLD, NULL, "fm.mt: MT options (optional)", "PETGEM");
-  PetscCall(PetscOptionsInt("-mt_1d_refine", "1D element size = boundary 3D edge length / refine", "fm.mt", mtParams->refine1D,
-                            &mtParams->refine1D, NULL));
-  PetscCall(PetscOptionsEList("-mt_1d_equation", "1D boundary equation: 'paper' (H'' + iωμσH = 0) or 'h' ((ρH')' + iωμH = 0)", "fm.mt",
-                              equations, 2, equations[equation], &equation, NULL));
-  PetscOptionsEnd();
-
-  PetscCheck(mtParams->refine1D >= 1, PETSC_COMM_WORLD, PETSC_ERR_ARG_OUTOFRANGE, "-mt_1d_refine must be >= 1 (got %" PetscInt_FMT ")",
-             mtParams->refine1D);
-  mtParams->equation1D = (Mt1DEquation)equation;
-
-  PetscFunctionReturn(PETSC_SUCCESS);
-}
-
-/**
  * @brief Reads the MT frequency from the bundle's /mt/freq dataset.
  *
  * @param[in]     params  Parameters (input file).
- * @param[in,out] mtParams      MT options; frequency is set.
+ * @param[in,out] mtParams      MT settings; frequency is set.
  *
  * @return PetscErrorCode PETSC_SUCCESS on success,
  *         or a PETSc error code otherwise.
@@ -443,22 +413,11 @@ PetscErrorCode solveMt1D(const Mt1DProfile *profile, const MtParams *mtParams, M
   field->z[0]   = profile->z[0];
   for (PetscInt l = 0; l < profile->numLayers; l++) {
     const PetscReal hElem = (profile->z[l + 1] - profile->z[l]) / numElements[l];
-    const PetscReal sigma = profile->sigma[l];
-    PetscScalar     kDiag, kOff, mDiag, mOff;
+    const PetscReal kDiag = 1.0 / (profile->sigma[l] * hElem);
 
-    /* Element matrix A_e = K_e - iωμ M_e */
-    if (mtParams->equation1D == MT_1D_EQUATION_PAPER) {
-      kDiag = 1.0 / hElem;
-      mDiag = sigma * hElem / 3.0;
-      mOff  = sigma * hElem / 6.0;
-    } else {
-      kDiag = 1.0 / (sigma * hElem);
-      mDiag = hElem / 3.0;
-      mOff  = hElem / 6.0;
-    }
-    kOff                    = -kDiag;
-    const PetscScalar aDiag = kDiag - iomegamu * mDiag;
-    const PetscScalar aOff  = kOff - iomegamu * mOff;
+    /* Element matrix A_e = K_e - iωμ M_e of (ρH')' + iωμH = 0 */
+    const PetscScalar aDiag = kDiag - iomegamu * (hElem / 3.0);
+    const PetscScalar aOff  = -kDiag - iomegamu * (hElem / 6.0);
 
     for (PetscInt e = 0; e < numElements[l]; e++, node++) {
       diag[node] += aDiag;
@@ -666,7 +625,7 @@ PetscErrorCode assembleMtBoundaryRhs(const PetscReal frequency, const DM dm, con
  * @brief Prints the "MT" section of the run report.
  *
  * @param[in] comm      Communicator.
- * @param[in] mtParams        MT options.
+ * @param[in] mtParams        MT settings.
  * @param[in] faces     Local boundary faces.
  * @param[in] profile   Layered conductivity of the lateral faces.
  * @param[in] field     Nodal H(z).
@@ -686,8 +645,6 @@ PetscErrorCode logMtSetup(MPI_Comm comm, const MtParams *mtParams, IS faces, con
   PetscCall(logKvReal(comm, "Frequency (Hz)", mtParams->frequency));
   PetscCall(logKvStr(comm, "Polarizations", "x, y"));
   PetscCall(logKvInt(comm, "Boundary faces", numFacesGlobal));
-  PetscCall(logKvStr(comm, "1D equation", mtParams->equation1D == MT_1D_EQUATION_PAPER ? "H'' + iωμσH = 0" : "(ρH')' + iωμH = 0"));
-  PetscCall(logKvInt(comm, "1D refinement", mtParams->refine1D));
   PetscCall(logKvInt(comm, "1D nodes", field->numNodes));
   PetscCall(logKvInt(comm, "1D layers", profile->numLayers));
   for (PetscInt l = profile->numLayers - 1; l >= 0; l--) {

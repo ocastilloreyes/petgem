@@ -28,7 +28,7 @@
  * @brief MT inversion options (read from the PETSc options database).
  */
 typedef struct {
-  MtParams   mt;                              /**< 1D boundary options (-mt_1d_refine, -mt_1d_equation); frequency set per frequency. */
+  MtParams   mt;                              /**< 1D boundary settings; frequency set per frequency. */
   PetscInt   numComponents;                   /**< Number of fitted components. */
   MtTransfer components[MT_NUM_TRANSFER];     /**< Fitted components, -im_mt_components (default Zxx, Zxy, Zyx, Zyy). */
   PetscReal  errorFloorZ;                     /**< Relative impedance floor on sqrt(|Zxy Zyx|), -im_mt_error_floor_z. */
@@ -39,10 +39,10 @@ typedef struct {
 } ImMtParams;
 
 /**
- * @brief Reads the MT inversion options and the 1D boundary options.
+ * @brief Reads the MT inversion options.
  *
- * -im_mt_components, -im_mt_error_floor_z, -im_mt_error_floor_t,
- * -im_mt_core_box, and -mt_1d_refine and -mt_1d_equation (readMtParams).
+ * -im_mt_components, -im_mt_error_floor_z, -im_mt_error_floor_t and
+ * -im_mt_core_box; the 1D boundary refinement is MT_1D_REFINE.
  *
  * @param[out] imMtParams  MT inversion options.
  *

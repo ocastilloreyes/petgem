@@ -63,6 +63,9 @@ GUARDS=(
   '\brunTdCsemForward\b|renamed function runTdCsemForward - now runTdcsemForward (src/fm_tdcsem.c)'
   '"-im_diag_weight"|removed option -im_diag_weight - the gradient is (S^2)^T g, with no self-weight'
   '\bdiagGradientWeight\b|removed field ImParams.diagGradientWeight - the gradient is (S^2)^T g, with no self-weight'
+  '"-mt_1d_[a-z]+"|removed options -mt_1d_equation and -mt_1d_refine - one 1D boundary equation, refinement MT_1D_REFINE'
+  '\bMT_1D_EQUATION_[A-Z]+\b|removed enum Mt1DEquation - one 1D boundary equation'
+  '\breadMtParams\b|removed function readMtParams - MtParams is set by loadMtSettings and MT_1D_REFINE'
 )
 
 echo "== check_doc_drift: removed-symbol guard =="
