@@ -19,9 +19,10 @@ examples/*/outputs/
 petgem-env.sif
 global_induction
 td_fm_csem_paper
-3dem-benchmarks-main
+3dem-benchmarks*
 MT_TEM_Mexico
 JLESC
+im_experiments
 
 # Run-time artifacts dropped at the repo root
 petgem*.err
