@@ -160,7 +160,9 @@ or ``component:file``, the component being one of ``Ex``, ``Ey``, ``Ez``,
 - optional root attribute ``error_level`` - the relative noise level
   (``im.csem``).
 - optional ``/<component>_error`` - real ``[N_freq, N_recv]`` standard errors
-  of ``/<component>`` (``im.mt``, see :doc:`mt_inverse_modeling`).
+  of ``/<component>`` (see :doc:`inverse_modeling` and
+  :doc:`mt_inverse_modeling`). NaN leaves the error level (``im.csem``) or the
+  floors (``im.mt``).
 
 ``utils/make_observed.py`` writes this file from ``fm.csem`` responses, and
 ``utils/make_observed_mt.py`` from ``fm.mt`` responses, one per frequency,
@@ -171,6 +173,9 @@ with one row per frequency:
 .. code-block::
 
    freq  Re(d_1) Im(d_1)  Re(d_2) Im(d_2)  ...  Re(d_N) Im(d_N)
+
+and, with ``-errors component:file``, the standard errors from text files of
+one row per frequency, ``freq e_1 e_2 ... e_N``.
 
 .. code-block:: bash
 
@@ -255,7 +260,6 @@ MT runs ``/mt``, and time-domain runs ``/sources`` and ``/tdcsem``.
      - Observed data, one dataset per component. The ``@error_level``
        attribute of ``/observed`` holds the relative noise level
        (``im.csem``), ``/observed/<component>_error`` the standard errors
-       (``im.mt``)
    * - ``/im_meta/fixed_materials``
      - inverse
      - 0-based material ids held fixed (int32)
@@ -395,13 +399,15 @@ Inversion results (``im.csem``, ``im.mt``)
 Layout::
 
     /                              root attrs (shared provenance block above)
-    /conductivity                  recovered model, 3 components per cell
-    /log_perturbation              model parameter vector
+    /conductivity                  recovered model, 3 components per cell, bundle cell order
+    /log_perturbation              model parameters x, bundle cell order; (num_cells, 2) with -im_anisotropy vti
+    /hessian_diagonal              Gauss-Newton diagonal D of the L-BFGS H0 (-im_precond_probes), same layout
     /rms_history                   RMS misfit, one entry per objgrad evaluation
     /grad_norm_history             gradient norm, one entry per accepted iteration
     /predicted_<component>         each fitted component of the recovered model, (num_frequencies, num_receivers)
 
-Additional root attributes: ``num_frequencies``, ``lambda``, ``error_level``
+Additional root attributes: ``num_frequencies``, ``lambda``, ``anisotropy`` (``iso`` or
+``vti``), ``lambda_anisotropy`` (``vti`` only), ``huber``, ``error_level``
 (``im.csem``) or ``error_floor_z`` and ``error_floor_t`` (``im.mt``),
 ``num_iterations``, ``num_objgrad_evaluations``, ``convergence_reason``,
 ``data_components``, ``rms_predicted``.
@@ -411,6 +417,14 @@ the recovered model, after the optimization. Rows follow the order of the
 sources (``im.csem``) or of the frequencies (``im.mt``), columns the order of
 the receivers, as in ``/observed/<component>``.
 ``rms_predicted`` is the RMS of all of them against the observed data.
+
+``/hessian_diagonal`` is the last estimate of :math:`D` (see :doc:`method`),
+with respect to the model parameters, 0 on the fixed cells.
+
+With ``-im_anisotropy vti`` the two values of a cell in ``/log_perturbation``
+and ``/hessian_diagonal`` are those of :math:`\log\rho_h` and
+:math:`\log\rho_v`, in this order; the off-diagonal of the :math:`2\times 2`
+cell blocks of the preconditioner is not written.
 
 ``num_iterations`` counts accepted L-BFGS steps. ``num_objgrad_evaluations``
 counts objective-gradient evaluations and is the length of ``/rms_history``.
@@ -430,6 +444,57 @@ step, and the root attribute ``data_components``::
     /gradient_check_objective_fd        central difference of the objective in x
     /gradient_check_objective_gradient  directional derivative of the L-BFGS gradient
 
+With ``-im_jacobian`` the file holds the Jacobian products at the model of
+the run (the starting model or the ``-im_restart`` model)::
+
+    /conductivity                  model, 3 components per cell, bundle cell order
+    /log_perturbation              model parameters x, same layout as above
+    /sensitivity                   s_m = sum_j |J_jm|^2 per model value, 0 on the fixed cells, layout of /log_perturbation
+    /predicted_<component>         each fitted component of the model, (num_frequencies, num_receivers)
+    /jacobian                      J_jm = w_j dd_j/dlog(rho) (-im_jacobian_write), (num_cells, num_data) complex, bundle cell order
+    /jacobian_check_eps            step sizes of -im_jacobian_check
+    /jacobian_check_fd_error       |J dm - w (d(m + eps dm) - d(m - eps dm)) / (2 eps)| / |w (...) / (2 eps)| per step
+    /prior_std                     prior standard deviation of log10(rho) (-im_posterior), layout of /log_perturbation
+    /posterior_std                 posterior standard deviation of log10(rho), layout of /log_perturbation
+    /posterior_eigenvalues         eigenvalues theta_i of J C_m J^T, descending
+    /posterior_modes               w_i / sqrt(theta_i) in log10(rho) (-im_posterior_modes), (num_cells, nc num_modes), bundle cell order
+    /posterior_psf                 point-spread functions (-im_posterior_psf), (num_cells, nc nc num_points), bundle cell order
+    /posterior_psf_points          x, y, z of every point
+    /posterior_psf_cells           bundle cell index of every point
+
+Root attributes: the provenance block, ``num_frequencies``, ``anisotropy``,
+``error_level`` or ``error_floor_z`` and ``error_floor_t``,
+``data_components``, ``rms_predicted``, ``jacobian_data`` (complex data
+:math:`N_d`), ``jacobian_adjoint_solves``, and with ``-im_jacobian_check``
+``jacobian_check_adjoint_error``. Column :math:`j` of ``/jacobian`` is datum
+``(i * num_frequencies + k) * num_receivers + r`` of component :math:`i`,
+row :math:`k` and receiver :math:`r` of ``/predicted_<component>``; columns
+of missing data are 0. With ``-im_anisotropy vti`` a row holds the
+:math:`N_d` values of :math:`\log\rho_h` and then those of
+:math:`\log\rho_v`, ``(num_cells, 2 N_d)``. The file
+``{output_dir}/{output_filename}_sensitivity.pvtu``, with one
+``_rRRRR.vtu`` piece per rank, has the cell fields ``rho`` and
+``sensitivity``, and ``rho_v`` and ``sensitivity_v`` with
+``-im_anisotropy vti``.
+
+With ``-im_posterior`` the root attributes add ``posterior_precision``
+(:math:`N_d/N`, the prior precision is this times :math:`\lambda I + \lambda_a
+A`), ``posterior_rank``, ``posterior_rank_limit`` (largest basis),
+``posterior_converged`` (1 when the tolerance
+stopped the eigendecomposition), ``posterior_products``, ``posterior_tol``,
+``lambda`` (and ``lambda_anisotropy`` in VTI), and with
+``-im_posterior_check`` ``posterior_check_eigenvalue_error`` (of the largest
+eigenvalue), ``posterior_check_std_error`` (of the largest prior standard
+deviation) and ``posterior_check_psf_error`` (of the largest value).
+``nc`` is 1, or 2 in VTI. Column ``i`` of ``/posterior_modes`` is mode ``i``,
+values ``v * num_modes + i`` of a row with ``v`` the value of the cell
+(:math:`\rho_h`, :math:`\rho_v`). Column ``p * nc + a`` of
+``/posterior_psf`` is the response to a unit change of value ``a`` in the
+cell of point ``p``, in the same row layout. With one column the dataset has
+one dimension. The VTU adds ``prior_std``, ``posterior_std``, ``mode_<i>``
+and ``psf_<p>`` (the response of value ``a`` to value ``a``), each with a
+``_v`` field in VTI.
+
 With ``-im_snapshot_interval N`` the kernel also writes the model every N
 accepted steps, and the last accepted step, to ``snapshots/`` under the output
 directory. If no step is accepted, ``iter0000`` holds the initial model::
@@ -437,7 +502,9 @@ directory. If no step is accepted, ``iter0000`` holds the initial model::
     {output_dir}/snapshots/iter0001.pvtu       (open this in ParaView)
     {output_dir}/snapshots/iter0001_r0000.vtu  (one piece per rank)
 
-Each snapshot has one cell field, ``rho`` (resistivity in Ohm.m). The
+Each snapshot has the cell field ``rho`` (resistivity in Ohm.m, the
+horizontal one :math:`1/\sigma_x`), and ``rho_v`` (:math:`1/\sigma_z`) with
+``-im_anisotropy vti``. The
 directory name is fixed, so runs that share an output directory overwrite each
 other's snapshots. A run on fewer ranks than a previous one leaves the extra
 pieces of the old run in place. Clear the directory between runs.

@@ -16,6 +16,7 @@
 
 /* PETGEM functions */
 #include "assembly.h"
+#include "common.h"
 #include "constants.h"
 #include "csem.h"
 #include "csem_primary.h"
@@ -28,28 +29,28 @@
  * @brief Right-hand-side provider data of the CSEM inversion.
  */
 typedef struct {
-  const ImParams       *imParams;                           /**< Inversion parameters (sources). */
-  const CsemBackground *background;                         /**< Background of the secondary formulation; NULL for the total field. */
-  Vec                   materialsId;                        /**< Per-cell material-id Vec. */
-  CsemPrimary           primary;                            /**< Primary field of every frequency (secondary formulation). */
-  Vec recvPrimary[IM_MAX_FREQUENCIES][NUM_RECEIVER_FIELDS]; /**< Primary E and H at the receivers per frequency (parallel, like recv). */
+  const ImParams       *imParams;          /**< Inversion parameters (sources). */
+  const CsemBackground *background;        /**< Background of the secondary formulation; NULL for the total field. */
+  Vec                   materialsId;       /**< Per-cell material-id Vec. */
+  CsemPrimary           primary;           /**< Primary field of every frequency (secondary formulation). */
+  Vec (*recvPrimary)[NUM_RECEIVER_FIELDS]; /**< Primary E and H at the receivers per frequency (parallel, like recv). */
 } CsemRhs;
 
 /**
  * @brief Data functional data of the CSEM inversion.
  */
 typedef struct {
-  const ImParams *imParams;                                         /**< Inversion parameters (components, error level). */
-  const char     *names[IM_NUM_DATA_COMPONENTS];                    /**< Names of the fitted components. */
-  Vec             dObs[IM_MAX_FREQUENCIES][IM_NUM_DATA_COMPONENTS]; /**< Observed data per frequency and component (sequential). */
-  Vec W[IM_MAX_FREQUENCIES][IM_NUM_DATA_COMPONENTS]; /**< Data weights 1 / (|dObs| errorLevel), 0 for missing data (sequential). */
+  const ImParams *imParams;                      /**< Inversion parameters (components, error level). */
+  const char     *names[IM_NUM_DATA_COMPONENTS]; /**< Names of the fitted components. */
+  Vec (*dObs)[IM_NUM_DATA_COMPONENTS];           /**< Observed data per frequency and component (sequential). */
+  Vec (*W)[IM_NUM_DATA_COMPONENTS];              /**< Data weights 1 / max(errorLevel |dObs|, e), 0 for missing data (sequential). */
 } CsemData;
 
 /**
  * @brief Primary field of every frequency, its values at the receivers and
  *        the secondary right-hand side matrices.
  *
- * sigma_b is compared with the isotropic model of X = 0. E_p,h is set on the
+ * sigma_b is compared with the starting model (X = 0). E_p,h is set on the
  * free cells and on the cells with sigma != sigma_b.
  *
  * @param[in,out] r  Provider data; primary and recvPrimary are set here.
@@ -95,6 +96,7 @@ static PetscErrorCode setupPrimaryField(CsemRhs *r, InversionContext *c) {
   for (PetscInt k = 0; k < imParams->numFreqs; k++) PetscCall(createRhsMatrix(b, 1, &c->B[k]));
   PetscCall(VecDestroy(&b));
 
+  PetscCall(PetscCalloc1(imParams->numFreqs, &r->recvPrimary));
   for (PetscInt k = 0; k < imParams->numFreqs; k++) {
     PetscCall(createReceiverFields(c->Q, r->recvPrimary[k]));
     for (PetscInt fld = 0; fld < NUM_RECEIVER_FIELDS; fld++) PetscCall(VecZeroEntries(r->recvPrimary[k][fld]));
@@ -205,7 +207,9 @@ static PetscErrorCode csemRhsLog(void *ctx, InversionContext *c) {
  * @brief Observed data and data weights of every frequency
  *        (InversionDataFunctional.setup).
  *
- * Weights 1 / (|dObs| errorLevel); missing (NaN) data get weight 0.
+ * Weights 1 / max(errorLevel |dObs|, e), e the standard error of
+ * /observed/<component>_error when the observed-data file holds it (external
+ * mode) and the value is not NaN; missing (NaN) data get weight 0.
  *
  * @param[in,out] ctx      CsemData; dObs and W are set here.
  * @param[in]     c        Inversion context.
@@ -219,14 +223,32 @@ static PetscErrorCode csemDataSetup(void *ctx, InversionContext *c, PetscInt *nu
   CsemData       *data         = (CsemData *)ctx;
   const ImParams *imParams     = data->imParams;
   const PetscInt  numReceivers = c->Q->numReceivers;
+  const PetscInt  numFreqs     = imParams->numFreqs;
   const PetscReal errorLevel   = imParams->errorLevel;
+  const char     *file         = (imParams->observedFile[0] != '\0') ? imParams->observedFile : imParams->common.inputFile;
   PetscScalar    *dObs;
+  PetscReal      *err;
+  char            errors[256];
 
   PetscCall(loadObservedDataset(imParams, numReceivers, &dObs));
-  *numData = 0;
-  for (PetscInt k = 0; k < imParams->numFreqs; k++)
-    for (PetscInt i = 0; i < imParams->numComponents; i++) {
-      const PetscScalar *obs = &dObs[(i * imParams->numFreqs + k) * numReceivers];
+  PetscCall(PetscCalloc2(numFreqs, &data->dObs, numFreqs, &data->W));
+  PetscCall(PetscMalloc1(numFreqs * numReceivers, &err));
+  errors[0] = '\0';
+  *numData  = 0;
+  for (PetscInt i = 0; i < imParams->numComponents; i++) {
+    PetscBool found = PETSC_FALSE;
+
+    if (imParams->observedMode == OBS_EXTERNAL) {
+      char name[32];
+      PetscCall(PetscSNPrintf(name, sizeof(name), "%s_error", imDataComponentNames[imParams->components[i]]));
+      PetscCall(readObservedDataset(file, name, numFreqs, numReceivers, PETSC_FALSE, err, &found));
+      if (found) {
+        PetscCall(PetscStrlcat(errors, (errors[0] == '\0') ? "/observed/" : ", /observed/", sizeof(errors)));
+        PetscCall(PetscStrlcat(errors, name, sizeof(errors)));
+      }
+    }
+    for (PetscInt k = 0; k < numFreqs; k++) {
+      const PetscScalar *obs = &dObs[(i * numFreqs + k) * numReceivers];
       PetscScalar       *d, *w;
 
       PetscCall(VecCreateSeq(PETSC_COMM_SELF, numReceivers, &data->dObs[k][i]));
@@ -236,14 +258,24 @@ static PetscErrorCode csemDataSetup(void *ctx, InversionContext *c, PetscInt *nu
       for (PetscInt r = 0; r < numReceivers; r++) {
         const PetscBool missing = (PetscBool)(PetscIsNanReal(PetscRealPart(obs[r])) || PetscIsNanReal(PetscImaginaryPart(obs[r])));
         const PetscReal absVal  = missing ? 0.0 : PetscAbsScalar(obs[r]);
-        d[r]                    = missing ? 0.0 : obs[r];
-        w[r]                    = (absVal > 0.0) ? 1.0 / (absVal * errorLevel) : 0.0;
+        PetscReal       sigma   = absVal * errorLevel;
+
+        if (found && !PetscIsNanReal(err[k * numReceivers + r])) sigma = PetscMax(sigma, err[k * numReceivers + r]);
+        d[r] = missing ? 0.0 : obs[r];
+        w[r] = (!missing && sigma > 0.0) ? 1.0 / sigma : 0.0;
         if (!missing) *numData += 2;
       }
       PetscCall(VecRestoreArray(data->W[k][i], &w));
       PetscCall(VecRestoreArray(data->dObs[k][i], &d));
     }
+  }
+  PetscCall(PetscFree(err));
   PetscCall(PetscFree(dObs));
+  if (errors[0] != '\0') {
+    PetscCall(logKvf(PetscObjectComm((PetscObject)c->dm), "Standard errors", "%s, floor error level x |d|", errors));
+  } else {
+    PetscCall(logKvStr(PetscObjectComm((PetscObject)c->dm), "Standard errors", "error level x |d|"));
+  }
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
@@ -288,6 +320,59 @@ static PetscErrorCode csemComponentData(void *ctx, InversionContext *c, PetscInt
 }
 
 /**
+ * @brief Derivatives of the fitted components with respect to the fields at the
+ *        receivers of this rank (InversionDataFunctional.derivative).
+ *
+ * 1 for a field component; 1 / H and -E / H^2 for Zij = E / H.
+ *
+ * @param[in]  ctx  CsemData.
+ * @param[in]  c    Inversion context (recv of entry k).
+ * @param[in]  k    Entry index.
+ * @param[out] d    Derivatives, layout of InversionDataFunctional.derivative.
+ * @param[out] w    Data weights.
+ *
+ * @return PetscErrorCode PETSC_SUCCESS on success,
+ *         or a PETSc error code otherwise.
+ */
+static PetscErrorCode csemDerivative(void *ctx, InversionContext *c, PetscInt k, PetscScalar *d, PetscReal *w) {
+  PetscFunctionBeginUser;
+  CsemData *data = (CsemData *)ctx;
+  PetscInt  start, end;
+
+  PetscCall(VecGetOwnershipRange(c->dPre, &start, &end));
+  for (PetscInt i = 0; i < data->imParams->numComponents; i++) {
+    const PetscInt     n = end - start;
+    ReceiverField      num, den;
+    const PetscScalar *e = NULL, *h = NULL, *wt;
+
+    imDataComponentFields(data->imParams->components[i], &num, &den);
+    if (den != NUM_RECEIVER_FIELDS) {
+      PetscCall(VecGetArrayRead(c->recv[0][num], &e));
+      PetscCall(VecGetArrayRead(c->recv[0][den], &h));
+    }
+    PetscCall(VecGetArrayRead(data->W[k][i], &wt));
+    for (PetscInt r = 0; r < n; r++) {
+      PetscScalar *dr = &d[(i * n + r) * NUM_RECEIVER_FIELDS];
+
+      w[i * n + r] = PetscRealPart(wt[start + r]);
+      for (PetscInt fld = 0; fld < NUM_RECEIVER_FIELDS; fld++) dr[fld] = 0.0;
+      if (den == NUM_RECEIVER_FIELDS) {
+        dr[num] = 1.0;
+      } else {
+        dr[num] = 1.0 / h[r];
+        dr[den] = -e[r] / (h[r] * h[r]);
+      }
+    }
+    PetscCall(VecRestoreArrayRead(data->W[k][i], &wt));
+    if (den != NUM_RECEIVER_FIELDS) {
+      PetscCall(VecRestoreArrayRead(c->recv[0][den], &h));
+      PetscCall(VecRestoreArrayRead(c->recv[0][num], &e));
+    }
+  }
+  PetscFunctionReturn(PETSC_SUCCESS);
+}
+
+/**
  * @brief Writes the error_level attribute of the inversion output
  *        (InversionDataFunctional.writeAttributes).
  *
@@ -308,29 +393,30 @@ static PetscErrorCode csemWriteAttributes(void *ctx, PetscViewer viewer) {
 /**
  * @brief Weighted misfit of one data component.
  *
- * Sum over receivers of |W (dObs - d)|^2 with d = c->dPre. With adjoint, adds
- * J^T a to c->adjSrc, with a = W^2 conj(dObs - d) and J the derivative of d
- * with respect to the fields at the receivers.
+ * Sum over receivers of rho(|W (dObs - d)|) with d = c->dPre (imMisfitTerm).
+ * With adjoint, adds J^T a to c->adjSrc, with a = imAdjointFactor and J the
+ * derivative of d with respect to the fields at the receivers.
  *
  * @param[in,out] c        Inversion context.
  * @param[in]     data     CsemData.
  * @param[in]     k        Frequency index.
  * @param[in]     i        Data component.
  * @param[in]     adjoint  PETSC_TRUE to add the adjoint source.
- * @param[out]    misfit   Misfit, summed over ranks.
+ * @param[out]    misfit   Misfit and sum of |W (dObs - d)|^2, summed over ranks.
  *
  * @return PetscErrorCode PETSC_SUCCESS on success,
  *         or a PETSc error code otherwise.
  */
 static PetscErrorCode weightedMisfit(InversionContext *c, const CsemData *data, PetscInt k, PetscInt i, PetscBool adjoint,
-                                     PetscReal *misfit) {
+                                     PetscReal misfit[2]) {
   PetscFunctionBeginUser;
-  const PetscScalar  iwmu = c->iwmu[k];
+  const PetscScalar  iwmu  = c->iwmu[k];
+  const PetscReal    huber = data->imParams->huber;
   ReceiverField      num, den;
   const PetscScalar *pre, *d, *w, *e = NULL, *h = NULL;
   PetscScalar       *aNum = NULL, *aDen = NULL;
   PetscInt           start, end;
-  PetscReal          local = 0.0;
+  PetscReal          local[2] = {0.0, 0.0};
 
   imDataComponentFields(data->imParams->components[i], &num, &den);
   PetscCall(VecGetOwnershipRange(c->dPre, &start, &end));
@@ -350,10 +436,13 @@ static PetscErrorCode weightedMisfit(InversionContext *c, const CsemData *data, 
     const PetscScalar resid   = d[rGlobal] - pre[r];
     const PetscReal   wr      = PetscRealPart(w[rGlobal]);
     const PetscScalar dtD     = wr * resid;
-    local += PetscRealPart(dtD * PetscConj(dtD));
+    const PetscReal   t2      = PetscRealPart(dtD * PetscConj(dtD));
+    PetscReal         psi;
+    local[0] += imMisfitTerm(t2, huber, &psi);
+    local[1] += t2;
     if (!adjoint) continue;
     {
-      const PetscScalar a = wr * wr * PetscConj(resid);
+      const PetscScalar a = imAdjointFactor(c, k, i * c->Q->numReceivers + rGlobal, wr, psi, resid);
       if (den == NUM_RECEIVER_FIELDS) {
         aNum[r] += (num >= RECV_HX) ? a / iwmu : a;
       } else {
@@ -373,7 +462,7 @@ static PetscErrorCode weightedMisfit(InversionContext *c, const CsemData *data, 
   PetscCall(VecRestoreArrayRead(data->W[k][i], &w));
   PetscCall(VecRestoreArrayRead(data->dObs[k][i], &d));
   PetscCall(VecRestoreArrayRead(c->dPre, &pre));
-  PetscCallMPI(MPI_Allreduce(&local, misfit, 1, MPIU_REAL, MPI_SUM, PetscObjectComm((PetscObject)c->dm)));
+  PetscCallMPI(MPI_Allreduce(local, misfit, 2, MPIU_REAL, MPI_SUM, PetscObjectComm((PetscObject)c->dm)));
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
@@ -386,20 +475,23 @@ static PetscErrorCode weightedMisfit(InversionContext *c, const CsemData *data, 
  * @param[in]     k        Frequency index.
  * @param[in]     adjoint  PETSC_TRUE to add the adjoint source.
  * @param[out]    misfit   Misfit of the frequency.
+ * @param[out]    chi2     Sum of |W (dObs - d)|^2 of the frequency.
  *
  * @return PetscErrorCode PETSC_SUCCESS on success,
  *         or a PETSc error code otherwise.
  */
-static PetscErrorCode csemMisfit(void *ctx, InversionContext *c, PetscInt k, PetscBool adjoint, PetscReal *misfit) {
+static PetscErrorCode csemMisfit(void *ctx, InversionContext *c, PetscInt k, PetscBool adjoint, PetscReal *misfit, PetscReal *chi2) {
   PetscFunctionBeginUser;
   CsemData *data = (CsemData *)ctx;
 
   *misfit = 0.0;
+  *chi2   = 0.0;
   for (PetscInt i = 0; i < data->imParams->numComponents; i++) {
-    PetscReal m;
+    PetscReal m[2];
     PetscCall(csemComponentData(ctx, c, k, i));
-    PetscCall(weightedMisfit(c, data, k, i, adjoint, &m));
-    *misfit += m;
+    PetscCall(weightedMisfit(c, data, k, i, adjoint, m));
+    *misfit += m[0];
+    *chi2 += m[1];
   }
   PetscFunctionReturn(PETSC_SUCCESS);
 }
@@ -415,10 +507,11 @@ static PetscErrorCode csemMisfit(void *ctx, InversionContext *c, PetscInt k, Pet
 PetscErrorCode runCsemInversion(const ImParams *imParams, const DM dm, const Grid *grid, Vec conductivity, Vec materialsId, Vec receivers,
                                 const CsemBackground *background, InversionStats *stats) {
   PetscFunctionBeginUser;
-  PetscReal freqs[IM_MAX_FREQUENCIES];
-  CsemRhs  *rhs;
-  CsemData *data;
+  PetscReal *freqs;
+  CsemRhs   *rhs;
+  CsemData  *data;
 
+  PetscCall(PetscMalloc1(imParams->numFreqs, &freqs));
   PetscCall(PetscNew(&rhs));
   PetscCall(PetscNew(&data));
   rhs->imParams    = imParams;
@@ -449,6 +542,7 @@ PetscErrorCode runCsemInversion(const ImParams *imParams, const DM dm, const Gri
               .setup           = csemDataSetup,
               .misfit          = csemMisfit,
               .predicted       = csemComponentData,
+              .derivative      = csemDerivative,
               .writeAttributes = csemWriteAttributes,
           },
   };
@@ -470,7 +564,10 @@ PetscErrorCode runCsemInversion(const ImParams *imParams, const DM dm, const Gri
     }
   }
   if (background) PetscCall(destroyCsemPrimary(&rhs->primary));
+  PetscCall(PetscFree(rhs->recvPrimary));
+  PetscCall(PetscFree2(data->dObs, data->W));
   PetscCall(PetscFree(rhs));
   PetscCall(PetscFree(data));
+  PetscCall(PetscFree(freqs));
   PetscFunctionReturn(PETSC_SUCCESS);
 }

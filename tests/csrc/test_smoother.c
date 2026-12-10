@@ -12,7 +12,11 @@
  *   - <S^2 a, b> != <a, S^2 b> (S^2 is not symmetric);
  *   - fixed cells are left unchanged by S^2;
  *   - for an input equal to 1 on the free cells and 0 on the fixed cells,
- *     S^2 is at most 1 and falls below 1 on the free cells next to fixed cells.
+ *     S^2 is at most 1 and falls below 1 on the free cells next to fixed cells;
+ *   - with two values per cell (createCellDm), S^2 and T of each component
+ *     equal those of the 1-value vector;
+ *   - the matrix of createSmoothingMatrix applies S^2 to any vector (fixed
+ *     cells included), and its transpose equals T on the free cells.
  *
  * Usage: [mpirun -n N] test_smoother <order>   (order unused).  Exit 0 iff all checks pass.
  */
@@ -152,6 +156,89 @@ static void checkSmoother(DM dm, const Grid *grid, Vec materialsId, const PetscB
     PT_CHECK(out[2] == 0.0, "%s: a fixed cell changed by %.3e", mode, (double)out[2]);
     PT_CHECK(out[1] <= 1.0 + 1e-12, "%s: S^2 1 on the free cells reaches %.15f", mode, (double)out[1]);
     PT_CHECK(touch < 1.0 - 1e-3, "%s: S^2 1 next to the fixed cells is %.6f", mode, (double)touch);
+  }
+  {
+    DM           dm2;
+    Vec          v, w;
+    PetscScalar *pv, *pw;
+    PetscReal    diff = 0.0, diffGlobal;
+
+    PetscCallAbort(PETSC_COMM_WORLD, createCellDm(dm, 2, &dm2));
+    PetscCallAbort(PETSC_COMM_WORLD, DMCreateLocalVector(dm2, &v));
+    PetscCallAbort(PETSC_COMM_WORLD, VecDuplicate(v, &w));
+    PetscCallAbort(PETSC_COMM_WORLD, VecGetArray(v, &pv));
+    PetscCallAbort(PETSC_COMM_WORLD, VecGetArray(w, &pw));
+    for (PetscInt i = 0; i < n; i++) {
+      pv[2 * i]     = pa[i];
+      pv[2 * i + 1] = pb[i];
+      pw[2 * i] = pw[2 * i + 1] = pb[i];
+    }
+    PetscCallAbort(PETSC_COMM_WORLD, VecRestoreArray(w, &pw));
+    PetscCallAbort(PETSC_COMM_WORLD, VecRestoreArray(v, &pv));
+    PetscCallAbort(PETSC_COMM_WORLD, applyGraphSmoothing(&graph, v));
+    PetscCallAbort(PETSC_COMM_WORLD, applyGraphSmoothingTranspose(&graph, w));
+    PetscCallAbort(PETSC_COMM_WORLD, VecGetArray(v, &pv));
+    PetscCallAbort(PETSC_COMM_WORLD, VecGetArray(w, &pw));
+    for (PetscInt i = 0; i < n; i++) {
+      diff = PetscMax(diff, PetscAbsScalar(pv[2 * i] - psa[i]));
+      diff = PetscMax(diff, PetscAbsScalar(pv[2 * i + 1] - psb[i]));
+      diff = PetscMax(diff, PetscAbsScalar(pw[2 * i] - ptb[i]));
+      diff = PetscMax(diff, PetscAbsScalar(pw[2 * i + 1] - ptb[i]));
+    }
+    PetscCallAbort(PETSC_COMM_WORLD, VecRestoreArray(w, &pw));
+    PetscCallAbort(PETSC_COMM_WORLD, VecRestoreArray(v, &pv));
+    PetscCallMPIAbort(PETSC_COMM_WORLD, MPI_Allreduce(&diff, &diffGlobal, 1, MPIU_REAL, MPI_MAX, PETSC_COMM_WORLD));
+    PT_CHECK(diffGlobal == 0.0, "%s: two values per cell differ from one by %.3e", mode, (double)diffGlobal);
+    PetscCallAbort(PETSC_COMM_WORLD, VecDestroy(&v));
+    PetscCallAbort(PETSC_COMM_WORLD, VecDestroy(&w));
+    PetscCallAbort(PETSC_COMM_WORLD, DMDestroy(&dm2));
+  }
+  {
+    Mat          S2;
+    Vec          x, y, z;
+    PetscScalar *px, *py, *pz;
+    PetscReal    diff[2] = {0.0, 0.0}, diffGlobal[2], scale = 0.0, scaleGlobal;
+
+    PetscCallAbort(PETSC_COMM_WORLD, createSmoothingMatrix(PETSC_COMM_WORLD, &graph, &S2));
+    PetscCallAbort(PETSC_COMM_WORLD, VecCreateMPI(PETSC_COMM_WORLD, n, PETSC_DETERMINE, &x));
+    PetscCallAbort(PETSC_COMM_WORLD, VecDuplicate(x, &y));
+    PetscCallAbort(PETSC_COMM_WORLD, VecDuplicate(x, &z));
+    PetscCallAbort(PETSC_COMM_WORLD, VecGetArray(x, &px));
+    for (PetscInt i = 0; i < n; i++) {
+      Cell cell;
+      PetscCallAbort(PETSC_COMM_WORLD, extractCellCoordinates(dm, grid->cellStart + i, &cell));
+      PetscCallAbort(PETSC_COMM_WORLD, computeCellCentroid(&cell));
+      px[i] = hashValue(cell.centroid, 3.1);
+    }
+    PetscCallAbort(PETSC_COMM_WORLD, VecRestoreArray(x, &px));
+    PetscCallAbort(PETSC_COMM_WORLD, MatMult(S2, x, y));
+    PetscCallAbort(PETSC_COMM_WORLD, VecCopy(x, z));
+    PetscCallAbort(PETSC_COMM_WORLD, applyGraphSmoothing(&graph, z));
+    PetscCallAbort(PETSC_COMM_WORLD, VecGetArray(y, &py));
+    PetscCallAbort(PETSC_COMM_WORLD, VecGetArray(z, &pz));
+    for (PetscInt i = 0; i < n; i++) {
+      diff[0] = PetscMax(diff[0], PetscAbsScalar(py[i] - pz[i]));
+      scale   = PetscMax(scale, PetscAbsScalar(pz[i]));
+    }
+    PetscCallAbort(PETSC_COMM_WORLD, VecRestoreArray(z, &pz));
+    PetscCallAbort(PETSC_COMM_WORLD, VecRestoreArray(y, &py));
+
+    PetscCallAbort(PETSC_COMM_WORLD, VecGetArray(x, &px));
+    for (PetscInt i = 0; i < n; i++) px[i] = pb[i];
+    PetscCallAbort(PETSC_COMM_WORLD, VecRestoreArray(x, &px));
+    PetscCallAbort(PETSC_COMM_WORLD, MatMultTranspose(S2, x, y));
+    PetscCallAbort(PETSC_COMM_WORLD, VecGetArray(y, &py));
+    for (PetscInt i = 0; i < n; i++)
+      if (!graph.isFixed[i]) diff[1] = PetscMax(diff[1], PetscAbsScalar(py[i] - ptb[i]));
+    PetscCallAbort(PETSC_COMM_WORLD, VecRestoreArray(y, &py));
+    PetscCallMPIAbort(PETSC_COMM_WORLD, MPI_Allreduce(diff, diffGlobal, 2, MPIU_REAL, MPI_MAX, PETSC_COMM_WORLD));
+    PetscCallMPIAbort(PETSC_COMM_WORLD, MPI_Allreduce(&scale, &scaleGlobal, 1, MPIU_REAL, MPI_MAX, PETSC_COMM_WORLD));
+    PT_CHECK(diffGlobal[0] <= 1e-14 * scaleGlobal, "%s: S^2 x of the matrix differs by %.3e", mode, (double)diffGlobal[0]);
+    PT_CHECK(diffGlobal[1] <= 1e-14 * scaleGlobal, "%s: S^2^T b of the matrix differs from T b by %.3e", mode, (double)diffGlobal[1]);
+    PetscCallAbort(PETSC_COMM_WORLD, VecDestroy(&x));
+    PetscCallAbort(PETSC_COMM_WORLD, VecDestroy(&y));
+    PetscCallAbort(PETSC_COMM_WORLD, VecDestroy(&z));
+    PetscCallAbort(PETSC_COMM_WORLD, MatDestroy(&S2));
   }
   PetscCallAbort(PETSC_COMM_WORLD, VecRestoreArray(ones, &po));
   PetscCallAbort(PETSC_COMM_WORLD, VecRestoreArray(sb, &psb));

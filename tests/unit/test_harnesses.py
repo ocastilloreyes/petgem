@@ -20,9 +20,10 @@
                              createCsemPrimary, computeCsemPrimary (layered and
                              model), assembleCsemSecondaryRhs,
                              addCsemPrimaryAtReceivers
-    smoother  test_smoother  buildNeighborSmoothingGraph, applyGraphSmoothing and
-                             applyGraphSmoothingTranspose: dot-product identity,
-                             fixed cells
+    smoother  test_smoother  buildNeighborSmoothingGraph, applyGraphSmoothing,
+                             applyGraphSmoothingTranspose and createSmoothingMatrix:
+                             dot-product identity, fixed cells, two values per
+                             cell, explicit S^2 matrix
 
 Each harness prints "<n> failures" and exits non-zero on failure.
 """

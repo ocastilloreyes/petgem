@@ -22,6 +22,8 @@ starting model:
    frequency and transmitter form one entry (one right-hand side). Entry
    ``k``, in order of first appearance, matches row ``k`` of the observed
    data. A transmitter repeated at several frequencies keeps its records.
+   The entries of one frequency share the operator and its preconditioner
+   setup; the run log reports the setups as ``Operator setups``.
 
 ``-observed_filename``
    One or more observed-data HDF5 files, each ``file`` or ``component:file``,
@@ -29,7 +31,13 @@ starting model:
    row (see :doc:`formats`). A file without a component prefix gives all the
    components it holds. Preprocessing checks the frequencies against the
    sources and every shape against the sources and the receivers. NaN marks a
-   missing datum.
+   missing datum. Optional ``<component>_error`` arrays hold the standard
+   error :math:`e` of each datum. The datum is weighted by
+   :math:`1/\max(\epsilon\,|d^{\mathrm{obs}}|, e)`, with :math:`\epsilon` the
+   error level; a NaN error leaves :math:`\epsilon\,|d^{\mathrm{obs}}|`.
+   Without :math:`e`, a datum near a null of its field component gets a
+   weight far above the rest; set :math:`e` to the noise floor or mark the
+   datum as missing.
 
 ``-error_level`` (optional)
    Relative noise level used to weight the misfit. It overrides the
@@ -67,9 +75,33 @@ command line.
    * - ``-im_lambda``
      - 0.1
      - Tikhonov regularization weight.
+   * - ``-im_anisotropy``
+     - ``iso``
+     - Model parameters per cell: ``iso``, :math:`\log\rho`; ``vti``,
+       :math:`\log\rho_h` and :math:`\log\rho_v` (see :doc:`method`). The
+       starting model must have :math:`\sigma_x = \sigma_y = \sigma_z` for
+       ``iso`` and :math:`\sigma_x = \sigma_y` for ``vti``.
+   * - ``-im_lambda_anisotropy``
+     - 0
+     - Weight :math:`\lambda_a` of :math:`\lambda_a \|x_h - x_v\|^2/N`,
+       which keeps :math:`\rho_v/\rho_h` close to the starting model. With 0,
+       :math:`\rho_h` and :math:`\rho_v` are independent and an anomaly can be
+       split between them. :math:`\lambda_a > 0` damps :math:`x_h - x_v` first
+       in the cells where :math:`2\lambda_a/N` exceeds the data diagonal
+       :math:`D` (``/hessian_diagonal``); a large :math:`\lambda_a` gives every
+       cell the starting ratio, also a target with another anisotropy. Needs
+       ``-im_anisotropy vti``.
    * - ``-im_error_level``
      - 0.01
-     - Relative data error. Overrides the value in the bundle.
+     - Relative data error. Overrides the value in the bundle. With
+       ``/observed/<component>_error``, the floor of the standard errors.
+   * - ``-im_huber``
+     - 0 (L2)
+     - Huber threshold, in data errors. Weighted residuals above it enter the
+       misfit linearly (see :doc:`method`). For Gaussian errors a fraction
+       :math:`e^{-c^2/2}` of the data lies above :math:`c` (13.5 % for 2,
+       1.1 % for 3). The RMS and the ``-im_rms_tol`` target stay L2;
+       the ``-im_rms_rtol`` stall test follows the RMS of the Huber misfit.
    * - ``-im_gtol``
      - 1e-5
      - Stop when the ratio :math:`|g|/|x|` of the gradient norm to the model
@@ -84,6 +116,22 @@ command line.
    * - ``-im_rms_stall_window``
      - 3
      - Iterations used by ``-im_rms_rtol``.
+   * - ``-im_precond_probes``
+     - 0 (off)
+     - Probes :math:`K` of the Gauss-Newton diagonal :math:`D` that scales the
+       initial inverse Hessian of L-BFGS (see :doc:`method`). Each estimate
+       costs one forward solve per frequency and :math:`K` adjoint solves per
+       frequency, reported as ``L-BFGS H0 solves``. :math:`D` is written as
+       ``/hessian_diagonal``. Needs ``-im_lambda`` > 0.
+   * - ``-im_precond_power``
+     - 0.5
+     - Exponent :math:`p` of the diagonal :math:`(D + 2\lambda/N)^{-p}`
+       (:math:`2\times 2` cell blocks with ``-im_anisotropy vti``, see
+       :doc:`method`), in (0, 1].
+   * - ``-im_precond_refresh``
+     - 0 (once)
+     - Iterations between estimates of :math:`D`. With 0, :math:`D` is
+       estimated once, at the starting model.
    * - ``-im_fixed_materials``
      - from bundle
      - Comma-separated material ids to hold fixed. Overrides the bundle.
@@ -91,6 +139,11 @@ command line.
      - 0 (off)
      - Write a VTU snapshot of the model every N accepted steps, and of the
        last one.
+   * - ``-im_restart``
+     - none
+     - Start from ``/log_perturbation`` of a previous inversion output of the
+       same bundle and ``-im_anisotropy``, on any number of ranks. The L-BFGS
+       memory starts empty.
    * - ``-im_data_components``
      - ``Ex``
      - Comma-separated data components fitted jointly: ``Ex``, ``Ey``,
@@ -111,7 +164,54 @@ command line.
        `Gradient check`_.
    * - ``-im_gradient_check_eps``
      - ``1e-1,1e-2,1e-3,1e-4``
-     - Step sizes of the gradient check, in :math:`\log\rho`.
+     - Step sizes of the gradient check and of ``-im_jacobian_check``, in
+       :math:`\log\rho`.
+   * - ``-im_jacobian``
+     - off
+     - Compute the Jacobian of the data and the sensitivity of every model
+       value at the starting model (or the ``-im_restart`` model), write them
+       and stop. See `Jacobian and sensitivity`_.
+   * - ``-im_jacobian_check``
+     - off
+     - Compare the Jacobian with the adjoint gradient and
+       :math:`J\,\delta m` with central differences of the data.
+   * - ``-im_jacobian_write``
+     - off
+     - Write :math:`J` to the output file.
+   * - ``-im_jacobian_batch``
+     - ``16``
+     - Adjoint right-hand sides per solve of the Jacobian.
+   * - ``-im_jacobian_memory``
+     - ``1``
+     - Memory limit of the Jacobian per rank, in GiB, with the posterior
+       when requested. The run stops before the first solve when the
+       estimate is larger.
+   * - ``-im_posterior``
+     - off
+     - With ``-im_jacobian``: linearized posterior of the regularized
+       problem, prior and posterior standard deviations of every model value.
+       Needs ``-im_lambda`` > 0. See `Linearized posterior`_.
+   * - ``-im_posterior_rank``
+     - ``0``
+     - Most eigenpairs of the randomized eigendecomposition. 0: the most
+       whose basis fits ``-im_jacobian_memory`` on rank 0, at most the
+       number of real data rows.
+   * - ``-im_posterior_tol``
+     - ``0.03``
+     - Eigenvalue below which the eigendecomposition stops (10 Ritz values
+       below it).
+   * - ``-im_posterior_modes``
+     - ``0``
+     - Leading eigenvectors written.
+   * - ``-im_posterior_psf``
+     - none
+     - Points ``x,y,z,...`` (at most 16) whose cells get a point-spread
+       function. A point in a fixed cell stops the run before the first
+       solve.
+   * - ``-im_posterior_check``
+     - off
+     - Compare with the dense eigendecomposition of the data-space matrix
+       (one product per data row; small problems).
 
 The field formulation options ``-csem_formulation``, ``-csem_primary`` and
 ``-csem_background_file`` are those of ``fm.csem`` (see :doc:`fd_modeling`).
@@ -164,7 +264,9 @@ Output
 ------
 ``<output_dir>/<output_filename>.h5`` holds the recovered conductivity, the
 model vector, the RMS history and the predicted data of each fitted
-component. Snapshots go to ``<output_dir>/snapshots/``. See :doc:`formats`.
+component. The conductivity and the model vector follow the cell order of
+the bundle mesh, whatever the number of ranks. Snapshots go to
+``<output_dir>/snapshots/``. See :doc:`formats`.
 
 Gradient check
 --------------
@@ -192,6 +294,77 @@ run.
    # Check the gradient
    mpirun -n 4 build/im.csem -options_file params.txt -im_data_components Zxy \
        -im_gradient_check -im_gradient_check_eps 1e-2,1e-3
+
+Jacobian and sensitivity
+------------------------
+``-im_jacobian`` computes, at the starting model or the ``-im_restart``
+model, :math:`J_{jm} = w_j\,\partial d_j/\partial m` for every datum of the
+fitted components and every model value :math:`m` (:math:`\log\rho` of a
+cell, or :math:`\log\rho_h` and :math:`\log\rho_v` with
+``-im_anisotropy vti``), with :math:`w_j` the data weight, and the
+sensitivity :math:`s_m = \sum_j |J_{jm}|^2`. Rows of fixed cells and columns
+of missing data are 0 (see :doc:`method`). No inversion is run.
+
+The cost is one adjoint solve per vector of a basis of the adjoint sources
+of each receiver and frequency, whatever the number of cells and of
+transmitters: one per fitted field for ``im.csem`` (1 for ``Ex``, 2 for
+``Ex,Zxy``), 2 per site for the ``im.mt`` impedances and 3 with the tipper.
+:math:`J` is held in memory, 16 bytes per model value and complex datum,
+distributed over the ranks by cells. The run log prints the estimate per
+rank; above ``-im_jacobian_memory`` the run stops before the first solve.
+
+.. code-block:: bash
+
+   # Jacobian and sensitivity of an inversion result, with the check
+   mpirun -n 4 build/im.csem -options_file params.txt -im_data_components Ex,Zxy \
+       -im_restart output/responses_p2.h5 -output_filename jacobian_p2 \
+       -im_jacobian -im_jacobian_check -im_gradient_check_eps 1e-1,1e-2,1e-3
+
+The products are ``/sensitivity`` and ``/predicted_<component>`` in
+``<output_dir>/<output_filename>.h5``, ``/jacobian`` with
+``-im_jacobian_write``, and ``<output_filename>_sensitivity.pvtu`` with the
+cell fields ``rho`` and ``sensitivity`` (see :doc:`formats`). In the check,
+both relative errors should fall as :math:`\varepsilon^2` until round-off;
+the adjoint one is of the order of the solver tolerance.
+
+Linearized posterior
+--------------------
+``-im_posterior`` adds, after the Jacobian, the Gaussian posterior of the
+problem linearized at that model, with the prior that the regularization
+defines (:math:`\lambda`, and :math:`\lambda_a` in VTI; see :doc:`method`).
+It is the uncertainty of the regularized inversion: a smaller
+:math:`\lambda` gives a wider prior and wider posterior. The standard
+deviation measures the spread about the model of the run, not the bias
+that the regularization puts into it: where the data resolve the model, the
+error against the true model can exceed it, so it reads as a relative map of
+where the model is constrained. The weights are
+taken as the inverse standard errors, so the model should fit the data at RMS
+about 1.
+
+The eigendecomposition uses products with the stored :math:`J` and no
+further solves. Its rank grows by blocks of 32 until the eigenvalues fall
+below ``-im_posterior_tol``; the run log prints the rank, the eigenvalue
+range, the number of eigenvalues above 1 (directions determined by the data)
+the rank limit and whether the tolerance or the limit stopped it. Rank 0
+holds the basis (real data rows x rank values) and, with
+``-im_posterior_check``, the dense matrix (real data rows squared); the
+memory estimate is that of rank 0 with its share of :math:`J`.
+
+.. code-block:: bash
+
+   # Uncertainty and resolution of an inversion result
+   mpirun -n 4 build/im.csem -options_file params.txt -im_restart output/responses_p2.h5 \
+       -output_filename posterior_p2 -im_jacobian -im_posterior -im_posterior_modes 5 \
+       -im_posterior_psf 0,0,-200,500,0,-400
+
+The products are ``/prior_std`` and ``/posterior_std`` (standard deviation of
+:math:`\log_{10}\rho`, decades), ``/posterior_eigenvalues``,
+``/posterior_modes`` and ``/posterior_psf`` in the output file, and the same
+fields in ``<output_filename>_sensitivity.pvtu`` (see :doc:`formats`). The
+ratio of the posterior to the prior standard deviation shows where the data
+constrain the model. A point-spread function is the response of the
+linearized estimate to a unit change of :math:`\log\rho` in the cell of the
+point; its spread shows the resolution length there.
 
 .. _csem-inverse-examples:
 

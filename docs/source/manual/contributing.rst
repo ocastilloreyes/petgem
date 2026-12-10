@@ -55,7 +55,9 @@ layer or on lower ones:
    * - 5
      - Inversion
      - ``inversion`` (problem-independent core: forward and adjoint solves,
-       gradient, L-BFGS driver), ``inversion_io``, ``inversion_smoother``,
+       gradient, L-BFGS driver), ``inversion_io``, ``inversion_jacobian``
+       (Jacobian of the data by reciprocity), ``inversion_posterior``
+       (linearized posterior), ``inversion_smoother``,
        ``lbfgs``, and the problems ``inversion_csem`` and ``inversion_mt``
        (right-hand-side provider and data functional)
    * - 6

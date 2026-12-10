@@ -146,7 +146,7 @@ SHARED_SRCS := src/common.c \
 # define runCsemForward, runCsemInverse, runMtForward, runMtInverse and
 # runTdcsemForward; the *_main.c files only provide main().
 # Inversion core (L-BFGS driver, I/O, smoother) shared by im.csem and im.mt
-INV_SRCS := src/inversion.c src/inversion_io.c src/inversion_smoother.c src/lbfgs.c
+INV_SRCS := src/inversion.c src/inversion_io.c src/inversion_jacobian.c src/inversion_posterior.c src/inversion_smoother.c src/lbfgs.c
 # Primary field of the secondary-field formulation (fm.csem, im.csem)
 CSEM_SEC_SRCS := src/csem_primary.c src/csem_layered.c
 # MT boundary field, responses and transfer functions (fm.mt, im.mt)

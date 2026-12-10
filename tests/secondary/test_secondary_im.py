@@ -10,7 +10,10 @@ the invertible material; the layered background equals it:
     predicted data and model of the total-field formulation;
   * one L-BFGS iteration with the layered background lowers the RMS;
   * the layered background is rejected when a transmitter lies in a free
-    cell.
+    cell;
+  * the Jacobian of Ex with the model background (-im_jacobian) matches the
+    adjoint gradient of the probe sources and the central differences of the
+    predicted data, and its sensitivity equals that of the total field.
 """
 import numpy as np
 import pytest
@@ -76,6 +79,24 @@ def test_model_background_reproduces_total(im, h5py_mod):
             t, m = np.asarray(ft[name]), np.asarray(fm[name])
             err = np.abs(m - t).max() / np.abs(t).max()
             assert err < IDENTITY_RTOL, f"{name}: model background against the total field, relative difference {err:.3e}"
+
+
+@pytest.mark.e2e
+def test_jacobian_model_background(im, h5py_mod):
+    jac = ["-im_data_components", "Ex", "-im_jacobian"]
+    _, model = im("jac_model", ["-csem_formulation", "secondary", "-csem_primary", "model", *jac, "-im_jacobian_check",
+                                "-im_gradient_check_eps", ",".join(str(e) for e in (1e-1, *STEPS))])
+    _, total = im("jac_total", jac)
+    with h5py_mod.File(str(model), "r") as fm, h5py_mod.File(str(total), "r") as ft:
+        adjoint_error = float(np.ravel(fm.attrs["jacobian_check_adjoint_error"])[0])
+        error = np.asarray(fm["jacobian_check_fd_error"])[:, 0]
+        sm, st = np.asarray(fm["sensitivity"])[:, 0], np.asarray(ft["sensitivity"])[:, 0]
+    assert adjoint_error < 1e-10, f"J against the adjoint gradient {adjoint_error:.3e}"
+    # truncation ~ eps^2 dominates the two larger steps; rounding of the data differences limits the smallest
+    assert error.min() < REL_ERROR_MAX, f"J v against central differences {error}"
+    assert error[0] / error[1] > 50.0, f"relative error {error} does not fall as eps^2"
+    err = np.abs(sm - st).max() / np.abs(st).max()
+    assert err < IDENTITY_RTOL, f"sensitivity, model background against the total field, relative difference {err:.3e}"
 
 
 @pytest.mark.e2e

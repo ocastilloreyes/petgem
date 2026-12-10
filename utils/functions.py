@@ -551,7 +551,7 @@ def writeInversionPayload(filename, observed,
         C kernel (overridable with -im_fixed_materials).  Skipped when
         empty.
     errors : dict of str to ndarray (N_freq, N_recv), float, or None
-        Standard errors of observed components (im.mt).
+        Standard errors of observed components (im.csem, im.mt).
     """
     fixed_arr = np.asarray(sorted(set(int(i) for i in fixed_materials)),
                            dtype=np.int32)
@@ -1342,8 +1342,7 @@ def runPreprocessing(*, mode, order, case_dir,
                 if name in observed:
                     raise ValueError(f"Observed component {name} given twice ({path})")
             observed.update(data)
-            if mode == "im.mt":
-                observed_errors.update(readObservedErrors(path, data))
+            observed_errors.update(readObservedErrors(path, data))
             if file_error_level is None:
                 file_error_level = level
             print(f"  Observed source         : {path}  ({', '.join(data)})")
@@ -1356,6 +1355,7 @@ def runPreprocessing(*, mode, order, case_dir,
         if mode == "im.csem":
             print(f"  Error level             : "
                   f"{observed_error_level if observed_error_level is not None else '(absent, kernel default)'}")
+            print(f"  Standard errors         : {', '.join(observed_errors) or '(absent, error level only)'}")
         else:
             print(f"  Standard errors         : {', '.join(observed_errors) or '(absent, kernel floors)'}")
 

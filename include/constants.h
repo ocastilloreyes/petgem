@@ -54,7 +54,7 @@ static inline PetscScalar iOmegaMu(PetscReal freq) {
  * the cap on read.
  */
 #define IM_MAX_FIXED_MATERIALS 8  /**< Max number of held-fixed materials. */
-#define IM_MAX_FREQUENCIES     64 /**< Max number of inversion frequencies. */
+#define IM_MAX_FREQUENCIES     64 /**< Max number of im.mt frequencies. */
 
 /** @brief Reference-cell local edge-to-vertex table (defined in constants.c). */
 extern const PetscInt EDGE_VERTICES[NUM_EDGES_PER_CELL][NUM_VERTICES_PER_EDGE];

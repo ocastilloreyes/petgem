@@ -9,8 +9,9 @@ must be listed here, so a new file has to be placed in a layer explicitly.
     3  numerics       assembly, solver, receiver_interp
     4  physics        csem, csem_source, csem_layered, csem_primary, mt, mt_transfer,
                       tdcsem
-    5  inversion      inversion, inversion_internal, inversion_io,
-                      inversion_smoother, lbfgs, inversion_csem, inversion_mt
+    5  inversion      inversion, inversion_internal, inversion_io, inversion_jacobian,
+                      inversion_posterior, inversion_smoother, lbfgs, inversion_csem,
+                      inversion_mt
     6  application    runtime, kernels, fm_csem, fm_mt, im_csem, im_mt, fm_tdcsem,
                       petgem, *_main
 """
@@ -26,7 +27,8 @@ LAYERS = [
     ["fe_nedelec", "fe_nodal", "grid", "fem"],
     ["assembly", "solver", "receiver_interp"],
     ["csem", "csem_source", "csem_layered", "csem_primary", "mt", "mt_transfer", "tdcsem"],
-    ["inversion", "inversion_internal", "inversion_io", "inversion_smoother", "lbfgs",
+    ["inversion", "inversion_internal", "inversion_io", "inversion_jacobian", "inversion_posterior",
+     "inversion_smoother", "lbfgs",
      "inversion_csem", "inversion_mt"],
     ["runtime", "kernels", "fm_csem", "fm_mt", "im_csem", "im_mt", "fm_tdcsem", "petgem",
      "fm_csem_main", "fm_mt_main", "im_csem_main", "im_mt_main", "fm_tdcsem_main"],

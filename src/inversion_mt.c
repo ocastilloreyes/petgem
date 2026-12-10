@@ -104,7 +104,7 @@ static void gatherReceiverFields(const PetscScalar *recv[IM_MAX_RHS_COLUMNS][NUM
  * @brief Right-hand sides of both polarizations for every frequency
  *        (InversionRhsProvider.setup).
  *
- * The conductivity is set to the isotropic model of X = 0, the 1D profile of
+ * The conductivity is set to the starting model (X = 0), the 1D profile of
  * the lateral faces is built once and, per frequency, H(z) and the boundary
  * right-hand side are computed.
  *
@@ -218,8 +218,8 @@ static PetscErrorCode mtDataSetup(void *ctx, InversionContext *c, PetscInt *numD
  *        source (InversionDataFunctional.misfit).
  *
  * Per receiver, Z and T of both polarizations (evalMtTransfer) and, for each
- * component d, |W (dObs - d)|^2; with adjoint, a = W^2 conj(dObs - d) is
- * propagated to the fields of both polarizations with
+ * component d, rho(|W (dObs - d)|) (imMisfitTerm); with adjoint,
+ * a = imAdjointFactor is propagated to the fields of both polarizations with
  * evalMtTransferDerivative, the H fields divided by i omega mu.
  *
  * @note The derivative of a component couples the two polarizations, so both
@@ -231,11 +231,12 @@ static PetscErrorCode mtDataSetup(void *ctx, InversionContext *c, PetscInt *numD
  * @param[in]     k        Frequency index.
  * @param[in]     adjoint  PETSC_TRUE to add the adjoint source.
  * @param[out]    misfit   Misfit of the frequency, summed over ranks.
+ * @param[out]    chi2     Sum of |W (dObs - d)|^2 of the frequency, summed over ranks.
  *
  * @return PetscErrorCode PETSC_SUCCESS on success,
  *         or a PETSc error code otherwise.
  */
-static PetscErrorCode mtMisfit(void *ctx, InversionContext *c, PetscInt k, PetscBool adjoint, PetscReal *misfit) {
+static PetscErrorCode mtMisfit(void *ctx, InversionContext *c, PetscInt k, PetscBool adjoint, PetscReal *misfit, PetscReal *chi2) {
   PetscFunctionBeginUser;
   MtData            *data         = (MtData *)ctx;
   const ImMtParams  *imMtParams   = data->imMtParams;
@@ -243,8 +244,9 @@ static PetscErrorCode mtMisfit(void *ctx, InversionContext *c, PetscInt k, Petsc
   const PetscScalar  iwmu                                          = c->iwmu[k];
   const PetscScalar *recv[IM_MAX_RHS_COLUMNS][NUM_RECEIVER_FIELDS] = {{NULL}};
   PetscScalar       *adj[IM_MAX_RHS_COLUMNS][NUM_RECEIVER_FIELDS]  = {{NULL}};
+  const PetscReal    huber                                         = c->imParams->huber;
   PetscInt           start, end;
-  PetscReal          local = 0.0;
+  PetscReal          local[2] = {0.0, 0.0}, sum[2];
 
   PetscCall(VecGetOwnershipRange(c->dPre, &start, &end));
   for (PetscInt p = 0; p < MT_NUM_POLARIZATIONS; p++)
@@ -266,12 +268,15 @@ static PetscErrorCode mtMisfit(void *ctx, InversionContext *c, PetscInt k, Petsc
       const PetscScalar resid = data->dObs[idx] - pre;
       const PetscReal   wr    = data->W[idx];
       const PetscScalar dtD   = wr * resid;
+      const PetscReal   t2    = PetscRealPart(dtD * PetscConj(dtD));
+      PetscReal         psi;
       MtReceiverFields  d;
 
-      local += PetscRealPart(dtD * PetscConj(dtD));
+      local[0] += imMisfitTerm(t2, huber, &psi);
+      local[1] += t2;
       if (!adjoint || wr == 0.0) continue;
       {
-        const PetscScalar a = wr * wr * PetscConj(resid);
+        const PetscScalar a = imAdjointFactor(c, k, i * numReceivers + start + r, wr, psi, resid);
         evalMtTransferDerivative(&f, comp, &d);
         for (PetscInt p = 0; p < MT_NUM_POLARIZATIONS; p++)
           for (PetscInt fld = 0; fld < NUM_RECEIVER_FIELDS; fld++) {
@@ -287,7 +292,57 @@ static PetscErrorCode mtMisfit(void *ctx, InversionContext *c, PetscInt k, Petsc
       PetscCall(VecRestoreArrayRead(c->recv[p][fld], &recv[p][fld]));
       if (adjoint) PetscCall(VecRestoreArray(c->adjSrc[p][fld], &adj[p][fld]));
     }
-  PetscCallMPI(MPI_Allreduce(&local, misfit, 1, MPIU_REAL, MPI_SUM, PetscObjectComm((PetscObject)c->dm)));
+  PetscCallMPI(MPI_Allreduce(local, sum, 2, MPIU_REAL, MPI_SUM, PetscObjectComm((PetscObject)c->dm)));
+  *misfit = sum[0];
+  *chi2   = sum[1];
+  PetscFunctionReturn(PETSC_SUCCESS);
+}
+
+/**
+ * @brief Derivatives of the fitted components with respect to the fields at the
+ *        receivers of this rank (InversionDataFunctional.derivative).
+ *
+ * evalMtTransferDerivative of every component and receiver, both polarizations.
+ *
+ * @param[in]  ctx  MtData.
+ * @param[in]  c    Inversion context (recv of frequency k).
+ * @param[in]  k    Frequency index.
+ * @param[out] d    Derivatives, layout of InversionDataFunctional.derivative.
+ * @param[out] w    Data weights.
+ *
+ * @return PetscErrorCode PETSC_SUCCESS on success,
+ *         or a PETSc error code otherwise.
+ */
+static PetscErrorCode mtDerivative(void *ctx, InversionContext *c, PetscInt k, PetscScalar *d, PetscReal *w) {
+  PetscFunctionBeginUser;
+  MtData            *data         = (MtData *)ctx;
+  const ImMtParams  *imMtParams   = data->imMtParams;
+  const PetscInt     numReceivers = c->Q->numReceivers, numFreqs = c->numFreqs;
+  const PetscScalar *recv[IM_MAX_RHS_COLUMNS][NUM_RECEIVER_FIELDS] = {{NULL}};
+  PetscInt           start, end;
+
+  PetscCall(VecGetOwnershipRange(c->dPre, &start, &end));
+  for (PetscInt p = 0; p < MT_NUM_POLARIZATIONS; p++)
+    for (PetscInt fld = 0; fld < NUM_RECEIVER_FIELDS; fld++)
+      if (c->recv[p][fld]) PetscCall(VecGetArrayRead(c->recv[p][fld], &recv[p][fld]));
+  for (PetscInt r = 0; r < end - start; r++) {
+    MtReceiverFields f;
+
+    gatherReceiverFields(recv, r, &f);
+    for (PetscInt i = 0; i < imMtParams->numComponents; i++) {
+      const PetscInt   n = end - start;
+      MtReceiverFields df;
+
+      w[i * n + r] = data->W[(i * numFreqs + k) * numReceivers + start + r];
+      evalMtTransferDerivative(&f, imMtParams->components[i], &df);
+      for (PetscInt p = 0; p < MT_NUM_POLARIZATIONS; p++)
+        for (PetscInt fld = 0; fld < NUM_RECEIVER_FIELDS; fld++)
+          d[((i * n + r) * MT_NUM_POLARIZATIONS + p) * NUM_RECEIVER_FIELDS + fld] = recv[p][fld] ? df.field[p][fld] : 0.0;
+    }
+  }
+  for (PetscInt p = 0; p < MT_NUM_POLARIZATIONS; p++)
+    for (PetscInt fld = 0; fld < NUM_RECEIVER_FIELDS; fld++)
+      if (c->recv[p][fld]) PetscCall(VecRestoreArrayRead(c->recv[p][fld], &recv[p][fld]));
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
@@ -617,6 +672,7 @@ PetscErrorCode runMtInversion(const ImParams *imParams, const ImMtParams *imMtPa
               .setup           = mtDataSetup,
               .misfit          = mtMisfit,
               .predicted       = mtComponentData,
+              .derivative      = mtDerivative,
               .writeAttributes = mtWriteAttributes,
           },
   };

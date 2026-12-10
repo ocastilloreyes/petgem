@@ -75,10 +75,16 @@ Kernel options
 --------------
 ``im.mt`` takes the common options of :doc:`overview`, the inversion options
 of :doc:`inverse_modeling` (``-im_max_iter``, ``-im_lbfgs_memory``,
-``-im_lambda``, ``-im_gtol``, ``-im_rms_tol``, ``-im_rms_rtol``,
+``-im_lambda``, ``-im_anisotropy``, ``-im_lambda_anisotropy``, ``-im_gtol``,
+``-im_rms_tol``, ``-im_rms_rtol``,
 ``-im_rms_stall_window``, ``-im_fixed_materials``,
-``-im_snapshot_interval``, ``-im_observed_file``, ``-im_gradient_check``,
-``-im_gradient_check_eps``) and the following.
+``-im_snapshot_interval``, ``-im_restart``, ``-im_huber``,
+``-im_precond_probes``, ``-im_precond_power``, ``-im_precond_refresh``,
+``-im_observed_file``, ``-im_gradient_check``, ``-im_gradient_check_eps``,
+``-im_jacobian``, ``-im_jacobian_check``, ``-im_jacobian_write``,
+``-im_jacobian_batch``, ``-im_jacobian_memory``, ``-im_posterior``,
+``-im_posterior_rank``, ``-im_posterior_tol``, ``-im_posterior_modes``,
+``-im_posterior_psf``, ``-im_posterior_check``) and the following.
 
 .. list-table::
    :header-rows: 1
@@ -151,6 +157,21 @@ as in ``im.csem`` (see :doc:`inverse_modeling`).
    # Check the gradient
    mpirun -n 4 build/im.mt -options_file params.txt -im_mt_components Tzx,Tzy \
        -im_gradient_check -im_gradient_check_eps 1e-2,1e-3
+
+Jacobian and sensitivity
+------------------------
+``-im_jacobian`` computes the Jacobian of the fitted transfer functions and
+the sensitivity of every cell, as in ``im.csem`` (see
+:doc:`inverse_modeling`), with 2 adjoint solves per site and frequency for
+the impedances and 3 with the tipper. ``-im_posterior`` adds the linearized
+posterior (prior and posterior standard deviations, modes and point-spread
+functions).
+
+.. code-block:: bash
+
+   # Sensitivity and uncertainty of the recovered model
+   mpirun -n 4 build/im.mt -options_file params.txt -im_restart output/responses_p2.h5 \
+       -output_filename jacobian_p2 -im_jacobian -im_posterior
 
 .. _mt-inverse-examples:
 

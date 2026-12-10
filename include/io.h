@@ -22,6 +22,9 @@
 #include <petsc.h>
 #include <petscviewer.h>
 
+/** @brief Name of the IS composed on the loaded DM: bundle cell index of every local cell. */
+#define PETGEM_CELL_INDEX "petgem_cell_index"
+
 /**
  * @brief Parsed user-input parameters consumed by the PETGEM kernels.
  */
@@ -61,7 +64,9 @@ PetscErrorCode readPetgemParams(PetgemParams *params);
  *
  * Opens params->inputFile on PETSC_COMM_WORLD to load the DMPlex
  * topology, sections, and the combined model-data vector (split into the
- * per-cell conductivity and materialsId local Vecs). Opens the same file
+ * per-cell conductivity and materialsId local Vecs). The DM carries the
+ * bundle cell index of every local cell, an IS composed as PETGEM_CELL_INDEX.
+ * Opens the same file
  * again on PETSC_COMM_SELF (each rank reads independently) to load:
  *   - /order      single-element Vec, written into params->order
  *   - /receivers  Vec of 3·N_recv reals

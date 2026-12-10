@@ -135,13 +135,37 @@ int runMtInverse(int argc, char **argv) {
     PetscCall(logSection(comm, "Solve"));
     PetscCall(logKvStr(comm, "Solver", stats.solver));
     PetscCall(logKvf(comm, "Linear solves", "%s (forward + adjoint, 2 polarizations)", formatGroupedInt(stats.numSolves)));
+    PetscCall(logKvStr(comm, "Operator setups", formatGroupedInt(stats.numOperators)));
+    if (stats.numPrecond > 0)
+      PetscCall(
+          logKvf(comm, "L-BFGS H0 solves", "%s (%" PetscInt_FMT " estimates)", formatGroupedInt(stats.numPrecondSolves), stats.numPrecond));
     PetscCall(logKvStr(comm, "Status", stats.failReason == 0 ? "converged" : KSPConvergedReasons[stats.failReason]));
     PetscCall(logSection(comm, "Inversion output"));
     PetscCall(logKvStr(comm, "Output file", outFile));
     if (imParams.gradientCheck) {
       PetscCall(logKvStr(comm, "Datasets written", "gradient_check_eps, gradient_check_fd, gradient_check_adjoint"));
+    } else if (imParams.jacobian) {
+      char datasets[512] = "conductivity, log_perturbation, sensitivity";
+      char vtu[PETSC_MAX_PATH_LEN];
+      for (PetscInt i = 0; i < imMtParams.numComponents; i++) {
+        PetscCall(PetscStrlcat(datasets, ", predicted_", sizeof(datasets)));
+        PetscCall(PetscStrlcat(datasets, mtTransferNames[imMtParams.components[i]], sizeof(datasets)));
+      }
+      if (imParams.jacobianCheck) PetscCall(PetscStrlcat(datasets, ", jacobian_check_eps, jacobian_check_fd_error", sizeof(datasets)));
+      if (imParams.jacobianWrite) PetscCall(PetscStrlcat(datasets, ", jacobian", sizeof(datasets)));
+      if (imParams.posterior) {
+        PetscCall(PetscStrlcat(datasets, ", prior_std, posterior_std, posterior_eigenvalues", sizeof(datasets)));
+        if (imParams.posteriorModes > 0) PetscCall(PetscStrlcat(datasets, ", posterior_modes", sizeof(datasets)));
+        if (imParams.numPsfPoints > 0)
+          PetscCall(PetscStrlcat(datasets, ", posterior_psf, posterior_psf_points, posterior_psf_cells", sizeof(datasets)));
+      }
+      PetscCall(logKvStr(comm, "Datasets written", datasets));
+      PetscCall(PetscSNPrintf(vtu, sizeof(vtu), "%s_sensitivity.pvtu", imParams.common.outputFilename));
+      PetscCall(logKvStr(comm, "Sensitivity VTU", vtu));
     } else {
-      char datasets[256] = "conductivity, log_perturbation, rms_history, grad_norm_history";
+      char datasets[256] = "conductivity, log_perturbation";
+      if (stats.numPrecond > 0) PetscCall(PetscStrlcat(datasets, ", hessian_diagonal", sizeof(datasets)));
+      PetscCall(PetscStrlcat(datasets, ", rms_history, grad_norm_history", sizeof(datasets)));
       for (PetscInt i = 0; i < imMtParams.numComponents; i++) {
         PetscCall(PetscStrlcat(datasets, ", predicted_", sizeof(datasets)));
         PetscCall(PetscStrlcat(datasets, mtTransferNames[imMtParams.components[i]], sizeof(datasets)));
@@ -151,8 +175,9 @@ int runMtInverse(int argc, char **argv) {
     }
   }
   {
-    const char *const    labels[] = {"Load + grid", "Setup", "Assembly", "Linear solve", "Gradient + L-BFGS", "Output"};
-    const PetscLogDouble times[]  = {setupTime(&run), stats.tSetup, stats.tAssembly, stats.tSolver, stats.tGradient, stats.tOutput};
+    const char *const labels[] = {
+        "Load + grid", "Setup", "Assembly", "Linear solve", imParams.jacobian ? "Jacobian products" : "Gradient + L-BFGS", "Output"};
+    const PetscLogDouble times[] = {setupTime(&run), stats.tSetup, stats.tAssembly, stats.tSolver, stats.tGradient, stats.tOutput};
     PetscCall(printRunSummary(labels, times, 6));
   }
 

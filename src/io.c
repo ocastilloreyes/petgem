@@ -50,11 +50,60 @@ static PetscErrorCode createCellFieldDm(DM dm, PetscInt numDof, DM *cellDm) {
 }
 
 /**
+ * @brief Bundle cell index of every local cell.
+ *
+ * The roots of sfXc are the points of the bundle mesh, distributed in a
+ * PetscLayout of their number in the file; the cells of the bundle mesh are
+ * its first points (preprocess writes a serial DMPlex).
+ *
+ * @param[in]  dm         Distributed DMPlex mesh.
+ * @param[in]  sfXc       SF from the bundle points to the points of dm.
+ * @param[out] cellIndex  Bundle cell index of the cells cStart..cEnd-1 of dm.
+ *
+ * @return PetscErrorCode PETSC_SUCCESS on success,
+ *         or a PETSc error code otherwise.
+ */
+static PetscErrorCode bundleCellIndex(DM dm, PetscSF sfXc, IS *cellIndex) {
+  PetscFunctionBeginUser;
+  MPI_Comm    comm = PetscObjectComm((PetscObject)dm);
+  PetscMPIInt rank;
+  PetscInt    nroots, rstart = 0, pEnd, cStart, cEnd, numLocal, numCells, bad = 0, anyBad;
+  PetscInt   *rootIdx, *leafIdx, *idx;
+
+  PetscCallMPI(MPI_Comm_rank(comm, &rank));
+  PetscCall(PetscSFGetGraph(sfXc, &nroots, NULL, NULL, NULL));
+  PetscCallMPI(MPI_Exscan(&nroots, &rstart, 1, MPIU_INT, MPI_SUM, comm));
+  if (rank == 0) rstart = 0;
+  PetscCall(DMPlexGetChart(dm, NULL, &pEnd));
+  PetscCall(DMPlexGetHeightStratum(dm, 0, &cStart, &cEnd));
+  numLocal = cEnd - cStart;
+  PetscCallMPI(MPI_Allreduce(&numLocal, &numCells, 1, MPIU_INT, MPI_SUM, comm));
+
+  PetscCall(PetscMalloc2(nroots, &rootIdx, pEnd, &leafIdx));
+  for (PetscInt i = 0; i < nroots; i++) rootIdx[i] = rstart + i;
+  for (PetscInt p = 0; p < pEnd; p++) leafIdx[p] = -1;
+  PetscCall(PetscSFBcastBegin(sfXc, MPIU_INT, rootIdx, leafIdx, MPI_REPLACE));
+  PetscCall(PetscSFBcastEnd(sfXc, MPIU_INT, rootIdx, leafIdx, MPI_REPLACE));
+
+  PetscCall(PetscMalloc1(numLocal, &idx));
+  for (PetscInt c = cStart; c < cEnd; c++) {
+    idx[c - cStart] = leafIdx[c];
+    if (leafIdx[c] < 0 || leafIdx[c] >= numCells) bad = 1;
+  }
+  PetscCall(PetscFree2(rootIdx, leafIdx));
+  PetscCallMPI(MPI_Allreduce(&bad, &anyBad, 1, MPIU_INT, MPI_MAX, comm));
+  PetscCheck(!anyBad, comm, PETSC_ERR_FILE_UNEXPECTED, "Input bundle: the cells are not the first points of the mesh topology");
+  PetscCall(ISCreateGeneral(comm, numLocal, idx, PETSC_OWN_POINTER, cellIndex));
+  PetscFunctionReturn(PETSC_SUCCESS);
+}
+
+/**
  * @brief Loads the distributed mesh and the per-cell conductivity and material
  *        id.
  *
  * Parallel I/O of the input bundle: the mesh is loaded, distributed and the
- * cell fields are migrated with it.
+ * cell fields are migrated with it. The bundle cell index of every local cell
+ * is composed on the DM as PETGEM_CELL_INDEX.
  *
  * @param[in]  inputFile     Input bundle (HDF5).
  * @param[out] odm           Distributed DMPlex mesh.
@@ -71,6 +120,7 @@ static PetscErrorCode loadMeshAndModel(const char *inputFile, DM *odm, Vec *cond
   PetscSF      sfLoad, sfDist = NULL, sfXc = NULL, sfG;
   PetscSection combinedSection, localSecSigma, localSecMat;
   Vec          combinedGlobal, combinedLocal, localSigma, localMat;
+  IS           cellIndex;
   char         typeName[PETSC_MAX_PATH_LEN];
   PetscBool    flg;
   PetscInt     cellStart, cellEnd;
@@ -109,6 +159,7 @@ static PetscErrorCode loadMeshAndModel(const char *inputFile, DM *odm, Vec *cond
 
   PetscCall(PetscViewerPopFormat(viewer));
   PetscCall(PetscViewerDestroy(&viewer));
+  PetscCall(bundleCellIndex(dm, sfXc, &cellIndex));
   PetscCall(PetscSFDestroy(&sfLoad));
   PetscCall(PetscSFDestroy(&sfDist));
   PetscCall(PetscSFDestroy(&sfXc));
@@ -160,6 +211,8 @@ static PetscErrorCode loadMeshAndModel(const char *inputFile, DM *odm, Vec *cond
   /* Cloned DM is the public-facing handle; setupNedelecGrid installs the H(curl) section on it without disturbing the original */
   PetscCall(DMClone(dm, odm));
   PetscCall(DMDestroy(&dm));
+  PetscCall(PetscObjectCompose((PetscObject)*odm, PETGEM_CELL_INDEX, (PetscObject)cellIndex));
+  PetscCall(ISDestroy(&cellIndex));
 
   *conductivity = localSigma;
   *materialsId  = localMat;

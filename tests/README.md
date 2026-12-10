@@ -16,14 +16,18 @@ against them and the end-to-end tests drive the built binaries.
 | CSEM | Dipole fields in a layered VTI medium | - | C harness `test_csem_layered.c` vs empymod and the whole space |
 | CSEM | Formulation options, background model input | - | C harness `test_csem_background.c`; `unit/test_background_io.py` |
 | CSEM | Primary field, secondary right-hand side, receivers on interfaces | 1-3 | C harness `test_csem_primary.c` on 1 and 3 ranks |
-| IM | Neighbor smoother: transpose (dot-product identity), fixed cells | - | C harness `test_smoother.c` on 1 and 3 ranks |
+| IM | Neighbor smoother: transpose (dot-product identity), fixed cells, two values per cell, explicit S^2 matrix | - | C harness `test_smoother.c` on 1 and 3 ranks |
 | CSEM | Response readers, total and secondary fields | - | `unit/test_responses_io.py` |
 | MT | Half-space | 2 | `fm.mt` on 1 and 3 ranks |
 | TD-CSEM | Half-space step-on | 1-2 | `fm.tdcsem` vs empymod (order 2); 1 and 3 ranks (order 1) |
 | IM | Reduced im_csem_block inversion | 1 | `im.csem`, 2 L-BFGS iterations vs `im/reference/im_golden.json` (rtol 1e-8) |
 | IM | Data components | 1 | `im.csem -im_gradient_check` on Hy and Ex+Zxy (central differences, error ~ eps²); 1 L-BFGS iteration on Zxy |
-| IM MT | Layered earth, analytic 1D response | 1-2 | `im.mt` predictions vs the 1D impedance (order 2); `-im_gradient_check` on Z and T (2 ranks) and Zxy+T (3 ranks); objective gradient check; 1 L-BFGS iteration |
-| Secondary | Secondary-field formulation | 1 | `fm.csem` and `im.csem` on `examples/im_csem_block`, model and layered backgrounds against the total field |
+| IM | Entries and data misfit | 1 | Two transmitters per frequency (2x derivatives, same operator setups); `-im_huber` gradient check, L2 RMS; `/observed/Ex_error` weights; `-im_restart` on 3 ranks |
+| IM | L-BFGS preconditioner | 1 | `-im_precond_probes 8` with 4 receivers: `/hessian_diagonal` vs central differences of the predicted Ex at two cells (rtol 1e-4); 2 preconditioned L-BFGS iterations |
+| IM | VTI model | 1 | `-im_anisotropy vti` from rho_v = 2 rho_h: data-misfit and objective gradient checks with `-im_lambda_anisotropy`; 2 preconditioned L-BFGS iterations, fixed cells and sigma_x = sigma_y kept; `-im_restart` on 3 ranks; isotropic run on the anisotropic model stops |
+| IM | Jacobian | 1 | `im.csem -im_jacobian` on Ex+Zxy: 2 adjoint solves per receiver and frequency, J vs the adjoint gradient of a probe (1e-10) and J v vs central differences of the data; sensitivity 0 only at fixed cells; `-im_posterior` (rank 32) posterior std at most the prior one |
+| IM MT | Layered earth, analytic 1D response | 1-2 | `im.mt` predictions vs the 1D impedance (order 2); `-im_gradient_check` on Z and T (2 ranks), Zxy+T (3 ranks) and Zxy+Zyx in VTI; objective gradient check; `-im_huber` gradient check; 1 L-BFGS iteration; `/hessian_diagonal` (64 probes) vs central differences at two cells; `-im_jacobian` checks on Z (2 solves per site), Z+T (3, 3 ranks) and VTI, J of 1 and 3 ranks, memory limit; `-im_posterior_check` (randomized vs dense eigendecomposition) on Z at the default and full rank and in VTI, posterior of 1 and 3 ranks, input errors stop before the solves |
+| Secondary | Secondary-field formulation | 1 | `fm.csem` and `im.csem` on `examples/im_csem_block`, model and layered backgrounds against the total field; Jacobian check with the model background, sensitivity equal to the total field |
 
 Levels 1-3 cover every order cheaply. Levels 4-5 stop at order 3 because
 orders 1, 2 and 3 already exercise every dof class (edge, face, interior);

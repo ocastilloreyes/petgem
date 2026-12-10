@@ -59,7 +59,8 @@ Test levels
      - 1-3
      - C harness ``test_csem_primary.c`` on 1 and 3 ranks
    * - IM
-     - Neighbor smoother: transpose (dot-product identity), fixed cells
+     - Neighbor smoother: transpose (dot-product identity), fixed cells, two
+       values per cell, explicit :math:`S^2` matrix
      - -
      - C harness ``test_smoother.c`` on 1 and 3 ranks
    * - CSEM
@@ -73,18 +74,55 @@ Test levels
    * - IM
      - Reduced ``im_csem_block`` inversion
      - 1
-     - ``im.csem``, 2 L-BFGS iterations against a golden
+     - ``im.csem``, 2 L-BFGS iterations against a golden; ``-im_restart``
+       from its output on 3 ranks
    * - IM
      - Data components
      - 1
      - ``im.csem -im_gradient_check`` on ``Hy`` and ``Ex,Zxy``; 1 L-BFGS
        iteration on ``Zxy``
+   * - IM
+     - Entries and data misfit
+     - 1
+     - Two transmitters per frequency (twice the derivatives, same operator
+       setups); ``-im_huber`` gradient check and L2 RMS;
+       ``/observed/Ex_error`` weights
+   * - IM
+     - L-BFGS preconditioner
+     - 1
+     - ``-im_precond_probes`` 8 with 4 receivers: ``/hessian_diagonal``
+       against central differences of the predicted data at two cells; 2
+       preconditioned L-BFGS iterations
+   * - IM
+     - VTI model
+     - 1
+     - ``-im_anisotropy vti`` from :math:`\rho_v = 2\rho_h`: gradient checks
+       of the data misfit and the objective with ``-im_lambda_anisotropy``; 2
+       preconditioned L-BFGS iterations, fixed cells and
+       :math:`\sigma_x = \sigma_y` kept; ``-im_restart`` on 3 ranks; an
+       isotropic run on the anisotropic model stops
+   * - IM
+     - Jacobian
+     - 1
+     - ``im.csem -im_jacobian`` on ``Ex,Zxy``: 2 adjoint solves per receiver
+       and frequency; :math:`J` against the adjoint gradient of a probe
+       (:math:`10^{-10}`) and :math:`J\,\delta m` against central
+       differences of the data; sensitivity 0 only at the fixed cells;
+       ``-im_posterior`` (rank 32): posterior standard deviation at most the
+       prior one
    * - IM MT
      - Layered earth with an analytic 1D response
      - 1-2
      - ``im.mt`` predictions against the 1D impedance (order 2);
-       ``-im_gradient_check`` on the impedance and the tipper (2 ranks) and on
-       ``Zxy,Tzx,Tzy`` (3 ranks); 1 L-BFGS iteration
+       ``-im_gradient_check`` on the impedance and the tipper (2 ranks), on
+       ``Zxy,Tzx,Tzy`` (3 ranks) and on ``Zxy,Zyx`` with ``-im_anisotropy vti``; ``-im_huber`` gradient check; 1 L-BFGS
+       iteration; ``/hessian_diagonal`` of 64 probes against central
+       differences at two cells; ``-im_jacobian`` checks on the impedance
+       (2 solves per site), with the tipper (3, 3 ranks) and in VTI,
+       :math:`J` of 1 and 3 ranks, memory limit; ``-im_posterior_check``
+       (randomized against dense eigendecomposition) on the impedance at the
+       default tolerance and at full rank and in VTI, posterior of 1 and 3
+       ranks, input errors stop the run before the solves
    * - TD
      - Half-space step-on response
      - 1-2
@@ -93,7 +131,8 @@ Test levels
      - Secondary-field formulation
      - 1
      - ``fm.csem`` and ``im.csem`` on ``examples/im_csem_block`` with the
-       model and layered backgrounds, against the total field
+       model and layered backgrounds, against the total field; Jacobian
+       check with the model background, sensitivity equal to the total field
 
 Levels 4 and 5 stop at order 3: orders 1, 2 and 3 already have edge, face and
 interior DOFs, and higher orders only add more of the same. Level 6 runs the
