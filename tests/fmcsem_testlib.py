@@ -18,16 +18,13 @@ CSRC = REPO_ROOT / "tests" / "csrc"
 ORDERS = [1, 2, 3, 4, 5, 6]
 
 #: Orders validated end-to-end through the fm.csem pipeline (levels 4-5).
-#: 1/2/3 exercise every DOF entity class - edge-only (p1), +face (p2),
-#: +interior (p3) - so the assembly / L2G / BC / solve / interpolation code
-#: paths are all covered; higher orders only add more DOFs of the same classes
-#: (validated by levels 1-3) at a runtime the fixed 1536-cell mesh makes slow.
+#: Every dof entity class: edge (p1), face (p2), interior (p3).
 PIPELINE_ORDERS = [1, 2, 3]
 
 #: Committed golden references (exact LU solves of the current code).
 REFERENCE_DIR = UNIT_CUBE / "reference"
 
-#: C harness -> production sources it links against (all unchanged).
+#: C harness -> production sources it links against.
 HARNESS_SOURCES = {
     "test_basis":    ["fe_nedelec.c", "fe_nodal.c"],
     "test_dofs":     ["fe_nedelec.c", "fe_nodal.c"],
@@ -48,7 +45,7 @@ HARNESS_SOURCES = {
 #: Field components in a responses file.
 FIELD_COMPONENTS = ("Ex", "Ey", "Ez", "Hx", "Hy", "Hz")
 
-#: Direct LU (MUMPS): exact and deterministic, serially and under MPI.
+#: Direct LU (MUMPS).
 DIRECT_SOLVER = ["-dm_mat_type", "aij", "-ksp_type", "preonly", "-pc_type", "lu",
                  "-pc_factor_mat_solver_type", "mumps", "-ksp_error_if_not_converged"]
 
@@ -134,14 +131,14 @@ def parse_grid_stats(stdout):
     """Extract the '<label> = <int>' rows of the Mesh and FEM space sections (grouped thousands ok).
 
     Returns a dict of the numeric fields relevant to assembly verification
-    (vertices, edges, faces, cells, DOFs per edge / face / cell interior and per
-    cell, global DOFs). Missing keys are absent.
+    (vertices, edges, faces, cells, dofs per edge / face / cell interior and per
+    cell, global dofs). Missing keys are absent.
     """
     import re
     labels = {
         "Number of vertices": "vertices", "Number of edges": "edges",
         "Number of faces": "faces", "Number of cells": "cells",
-        "Basis order": "order", "Global DOFs": "dofs",
+        "Basis order": "order", "Global dofs": "dofs",
     }
     stats = {}
     for line in stdout.splitlines():
@@ -149,7 +146,7 @@ def parse_grid_stats(stdout):
             continue
         lhs, rhs = line.split("=", 1)
         label = lhs.strip()
-        if label == "DOFs edge / face / int.":
+        if label == "Edge / face / int. dofs":
             m = re.match(r"\s*(\d+) / (\d+) / (\d+) \((\d+) per cell\)", rhs)
             if m:
                 stats.update(zip(("dof_edge", "dof_face", "dof_volume", "dof_cell"), map(int, m.groups())))

@@ -20,7 +20,7 @@
  *   =>  curl curl E - i omega mu0 sigma E = f   in Omega = [0,L]^3
  *                    n x E                = 0   on dOmega
  *
- * src/grid.c constrains every boundary DOF out of the PetscSection, so
+ * src/grid.c constrains every boundary dof out of the PetscSection, so
  * n x E = 0 is the essential condition imposed, and E* satisfies it exactly.
  *
  * MANUFACTURED FIELD (Hodge split: solenoidal + gradient)
@@ -66,13 +66,7 @@
 #define MMS_MODE 2                             /**< Mode number m; k = m pi / L.                     */
 #define MMS_K    (MMS_MODE * PETSC_PI / MMS_L) /**< Manufactured wavenumber.  */
 
-/* Amplitudes of the two parts, as (real, imaginary) pairs.
- *
- * PetscCMPLX is used rather than (re + im*PETSC_i): PETSC_i is a global that
- * PETSc assigns inside PetscInitialize, so an amplitude spelt with it evaluates
- * to zero in any context that runs earlier. The real/imaginary parts are kept
- * as separate macros so |a|^2 and |b|^2 below are exact arithmetic.
- */
+/* Amplitudes of the two parts, as (real, imaginary) pairs. */
 #define MMS_A_RE 1.0 /**< Re(a), solenoidal amplitude. */
 #define MMS_A_IM 0.0 /**< Im(a), solenoidal amplitude. */
 #define MMS_B_RE 0.0 /**< Re(b), gradient amplitude.   */
@@ -230,9 +224,7 @@ static inline PetscReal mmsRefNormL2(void) {
  *                + omega mu0 (sigma_x+sigma_y+sigma_z)
  *                  (|a|^2 L^3/4 + |b|^2 L^3/8)
  *
- * This is the norm the operator induces: |a(v, conj(v))| lies between
- * |||v|||^2 and sqrt(2) |||v|||^2, and Cea quasi-optimality holds in it with
- * the constant sqrt(2), independent of h, p, omega and sigma.
+ * The norm of the operator: |||v|||^2 <= |a(v, conj(v))| <= sqrt(2) |||v|||^2.
  *
  * @param[in] omega  Angular frequency 2 pi f.
  * @param[in] sigma  Diagonal conductivity (uniform over the domain).

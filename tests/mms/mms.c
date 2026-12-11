@@ -15,10 +15,7 @@
  *   energy  |||E* - E_h||| / |||E*|||,
  *           |||v|||^2 = ||curl v||^2 + omega mu0 INT (sigma v) . conj(v)
  *
- * The energy norm is the one the operator induces; Cea quasi-optimality holds
- * in it with the constant sqrt(2), independent of h, p, omega and sigma. Both
- * norms converge as O(h^p) for the first-kind Nedelec family of degree p, and
- * as O(Ndof^(-p/3)) against the unknown count.
+ * Both norms converge as O(h^p) for the first-kind Nedelec family of degree p.
  *
  * Three levels, selected by runtime flags:
  *   (default)            Level 1 (standard): one run performs the Galerkin
@@ -29,8 +26,7 @@
  *                        quadrature error committed on the trigonometric f*.
  *   -mms_drop_mass       Level 3 (negative control): assembles the RHS from an
  *                        incomplete forcing (mass term dropped) while still
- *                        measuring against E*. The error then plateaus at O(1)
- *                        instead of converging.
+ *                        measuring against E*; the error stays O(1).
  *
  * Output (in params.outputDirectory, HDF5 as in the rest of PETGEM):
  *   {output_filename}.h5    one file per run, metrics as root-group attributes.
@@ -60,10 +56,7 @@
  * @brief Additional quadrature order used by the MMS diagnostic check.
  *
  * Added to the finite-element basis order when recomputing the MMS error norms
- * under over-integration. The production rule is exact to degree 2*order+1,
- * which covers the polynomial mass integrand but not the trigonometric
- * manufactured field; the higher-order rule bounds the quadrature error left in
- * the reported metrics.
+ * under over-integration.
  */
 #define MMS_DIAG_QUAD_EXTRA 3
 
@@ -71,8 +64,7 @@
  * @brief Relative tolerance on the mesh bounding box against MMS_L.
  *
  * The manufactured field is tied to the corner-at-origin cube [0,MMS_L]^3: on
- * any other domain n x E* != 0 on the boundary. The tolerance detects a
- * different mesh, not round-off in the coordinates.
+ * any other domain n x E* != 0 on the boundary.
  */
 #define MMS_DOMAIN_TOL 1.0e-6
 
@@ -106,7 +98,7 @@ static PetscErrorCode mmsCheckDomain(const DM dm) {
  * @brief Computes global relative L2 and energy MMS error norms.
  *
  * Reconstructs the discrete electric field E_h and curl(E_h) at the
- * quadrature points of every local cell from the ghosted DOF vector.
+ * quadrature points of every local cell from the ghosted dof vector.
  * The squared differences against the manufactured exact solution E* and
  * curl(E*) are integrated using the cell Jacobian determinant and quadrature
  * weights, summed over all MPI ranks, and normalized by the exact norms of E*.
@@ -122,7 +114,7 @@ static PetscErrorCode mmsCheckDomain(const DM dm) {
  *
  * @param[in]  dm         DMPlex mesh.
  * @param[in]  grid       Finite-element discretization information.
- * @param[in]  section    Local DOF layout for dm.
+ * @param[in]  section    Local dof layout for dm.
  * @param[in]  xarr       Ghosted solution-vector entries.
  * @param[in]  quadOrder     Quadrature order used for integration.
  * @param[in]  omega         Angular frequency, for the energy-norm weight.
@@ -219,9 +211,7 @@ static PetscErrorCode mmsErrorNormsAtQuad(const DM dm, const Grid *grid, PetscSe
   PetscReal global[3]  = {0.0, 0.0, 0.0};
   PetscCallMPI(MPI_Allreduce(partial, global, 3, MPIU_REAL, MPI_SUM, comm));
 
-  /* Denominators: the closed-form norms of E*, evaluated with the domain's
-   * uniform sigma. Reduced across ranks so every rank agrees and a rank that
-   * owns no cell contributes nothing. */
+  /* Denominators: closed-form norms of E* with the uniform sigma of the domain */
   PetscReal sigmaRef[NUM_DIMENSIONS], sigmaLo[NUM_DIMENSIONS];
   PetscCallMPI(MPI_Allreduce(sigMax, sigmaRef, NUM_DIMENSIONS, MPIU_REAL, MPI_MAX, comm));
   PetscCallMPI(MPI_Allreduce(sigMin, sigmaLo, NUM_DIMENSIONS, MPIU_REAL, MPI_MIN, comm));
@@ -325,18 +315,12 @@ static PetscErrorCode mmsResidual(const Mat A, const Mat B, const Mat X, PetscRe
 /**
  * @brief Assembles the volumetric manufactured-source RHS for MMS verification.
  *
- * MMS counterpart of assembleCsemRhs: instead of a Dirac dipole located in a
- * single cell, it integrates the manufactured forcing f* (tests/mms/mms.h) over
- * every local cell,
+ * Integrates the manufactured forcing f* (tests/mms/mms.h) over every local cell,
  *
  *     b_j = sum_cells sum_q  w_q * detJ_cell * ( N_j(x_q) . f*(x_q) ),
  *
- * reusing the quadrature rule and (weights, detJ) measure as
- * computeElementalMatrices, so the RHS is consistent with the operator
- * A = K - i omega mu Ms that assembleMaxwellOperator builds. Contributions from cells
- * sharing an edge/face DOF accumulate (ADD_VALUES); boundary DOFs are skipped
- * (negative closure indices + VEC_IGNORE_NEGATIVE_INDICES), which is exact since
- * n x E* = 0. The single manufactured RHS is written into a one-column dense B.
+ * with the quadrature rule of computeElementalMatrices. Boundary dofs are skipped
+ * (n x E* = 0).
  *
  * @param[in]  omega         Angular frequency.
  * @param[in]  dm            DMPlex mesh and H(curl) discretization.
@@ -354,7 +338,6 @@ static PetscErrorCode assembleMmsRhs(const PetscReal omega, const DM dm, const G
                                      Mat *B) {
   PetscFunctionBeginUser;
 
-  /* The negative control uses the same operator and only alters f*. */
   const PetscBool useForcing = (PetscBool)(kind != MMS_RHS_PROJECTION);
   const PetscBool dropMass   = (PetscBool)(kind == MMS_RHS_FORCING_NO_MASS);
 
@@ -419,11 +402,7 @@ static PetscErrorCode assembleMmsRhs(const PetscReal omega, const DM dm, const G
         xphys[d] = cell.coordinates[d] + cell.jacobian[0][d] * ref[0] + cell.jacobian[1][d] * ref[1] + cell.jacobian[2][d] * ref[2];
       }
 
-      /* useForcing: integrate f* (the MMS solve RHS). Otherwise integrate the
-       * SIGMA-WEIGHTED exact field -> the moments of the projection baseline.
-       * The operator paired with this RHS is Me = INT (sigma N_j) . N_k, so the
-       * sigma weight makes the solution the sigma-weighted L2 projection of E*.
-       * Without it the solve would converge to sigma^-1 E*. */
+      /* useForcing: f*. Otherwise sigma E*, the sigma-weighted L2 projection of E*. */
       PetscScalar F[NUM_DIMENSIONS];
       if (useForcing) {
         mmsForcingF(xphys, omega, sigma, dropMass, F);
@@ -447,7 +426,7 @@ static PetscErrorCode assembleMmsRhs(const PetscReal omega, const DM dm, const G
       }
     }
 
-    /* Accumulate this cell's contribution (shared DOFs sum across cells). */
+    /* Accumulate this cell's contribution (shared dofs sum across cells). */
     PetscCall(VecSetValuesLocal(b, numDofIndices, dofIndices, closureRhs, ADD_VALUES));
     PetscCall(DMPlexRestoreClosureIndices(dm, section, section, c, PETSC_TRUE, &numDofIndices, &dofIndices, NULL, NULL));
   }
@@ -609,8 +588,7 @@ static PetscErrorCode mmsWriteH5(MPI_Comm comm, const char *dir, const char *fna
  * quadrature error committed on the trigonometric forcing.
  *
  * With -mms_drop_mass (Level 3) the right-hand side is built from an incomplete
- * forcing, so E* is not the solution of the discrete problem and the measured
- * error plateaus instead of converging. The projection pass is skipped there.
+ * forcing and the projection solve is skipped.
  *
  * @param[in] params        Parameters (output paths).
  * @param[in] dm            DMPlex mesh.
@@ -629,7 +607,7 @@ static PetscErrorCode runMmsVerification(const PetgemParams *params, const DM dm
   PetscCall(PetscOptionsGetBool(NULL, NULL, "-mms_diagnostics", &diagnostics, NULL));
   PetscCall(PetscOptionsGetBool(NULL, NULL, "-mms_drop_mass", &dropMass, NULL));
 
-  /* E* is valid only on [0,MMS_L]^3; refuse to report numbers otherwise. */
+  /* E* is valid only on [0,MMS_L]^3. */
   PetscCall(mmsCheckDomain(dm));
 
   const PetscReal   omega       = angularFrequency(frequency);
@@ -668,7 +646,7 @@ static PetscErrorCode runMmsVerification(const PetgemParams *params, const DM dm
 
   /* Report. */
   PetscCall(
-      PetscPrintf(comm, "\n MMS verification (order %" PetscInt_FMT ", %s DOFs, h = %.4g m):\n", p, formatGroupedInt(Ndof), (double)meshH));
+      PetscPrintf(comm, "\n MMS verification (order %" PetscInt_FMT ", %s dofs, h = %.4g m):\n", p, formatGroupedInt(Ndof), (double)meshH));
   if (dropMass) {
     PetscCall(PetscPrintf(comm, "   %-14s mass term dropped from f*; the error does not converge\n", "CONTROL"));
   }

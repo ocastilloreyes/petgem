@@ -6,9 +6,7 @@
  * Description:
  * Minimal check/report macros shared by the C test harnesses (levels 1-3).
  * A harness runs every invariant, prints "<name>: N checks, F failures", and
- * returns non-zero when any check failed so pytest can assert on the exit code.
- * This is TEST INFRASTRUCTURE only; it links against the unchanged production
- * sources (fe_nedelec.c / fe_nodal.c / fem.c) to verify the real implementation.
+ * returns non-zero when any check failed.
  */
 #ifndef PETGEM_TEST_H
 #define PETGEM_TEST_H

@@ -214,7 +214,7 @@ prints the median relative misfit per receiver and per decade, writes
 
 Results
 ^^^^^^^
-On MareNostrum 5 (56 MPI tasks, MUMPS Cholesky) the order 2 run (552 080 DOFs)
+On MareNostrum 5 (56 MPI tasks, MUMPS Cholesky) the order 2 run (552 080 dofs)
 takes 961 time steps, 19 operator setups and 5 min. Relative misfit of :math:`E_x` against Eq. (A.8),
 median / max (%):
 

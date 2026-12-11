@@ -42,7 +42,7 @@
  * @brief Work data of the entries of one frequency.
  *
  * Index helpers: member g of the group, component i, global receiver r,
- * column col, field or basis vector b, local cell e, model value v, cell DOF j.
+ * column col, field or basis vector b, local cell e, model value v, cell dof j.
  */
 typedef struct {
   PetscInt     size;  /**< Entries of the frequency. */
@@ -84,7 +84,7 @@ static PetscErrorCode frequencyGroups(const InversionContext *c, PetscInt *numGr
 /**
  * @brief y = M_e x_col of every local cell and column of the forward solutions c->X of one member.
  *
- * x_col is the local solution with 0 at the constrained DOFs plus the
+ * x_col is the local solution with 0 at the constrained dofs plus the
  * provider's primary field. With IM_VTI, M_e of sigma = diag(1, 1, 0) and of
  * diag(0, 0, 1).
  *
@@ -293,7 +293,7 @@ static PetscErrorCode groupSources(InversionContext *c, PetscInt k0, JacobianGro
  * @param[in,out] Tarr  Local rows of T (column-major).
  * @param[in]     lda   Leading dimension of Tarr.
  * @param[in]     S        Work array of numColumns x group size x nc values.
- * @param[in]     closure  Local closure indices of every cell (numDofInCell each; < 0 for constrained DOFs).
+ * @param[in]     closure  Local closure indices of every cell (numDofInCell each; < 0 for constrained dofs).
  *
  * @return PetscErrorCode PETSC_SUCCESS on success,
  *         or a PETSc error code otherwise.
@@ -529,7 +529,7 @@ PetscErrorCode computeJacobian(InversionContext *c, ImJacobian *J, PetscScalar *
       PetscInt numIdx, *idx;
       PetscCall(DMPlexGetClosureIndices(c->dm, section, section, i, PETSC_TRUE, &numIdx, &idx, NULL, NULL));
       PetscCheck(numIdx == numDof, PETSC_COMM_SELF, PETSC_ERR_PLIB,
-                 "Cell %" PetscInt_FMT ": %" PetscInt_FMT " closure DOFs, %" PetscInt_FMT " expected", i, numIdx, numDof);
+                 "Cell %" PetscInt_FMT ": %" PetscInt_FMT " closure dofs, %" PetscInt_FMT " expected", i, numIdx, numDof);
       for (PetscInt j = 0; j < numDof; j++) closure[(i - c->grid.cellStart) * numDof + j] = (idx[j] >= 0) ? idx[j] : -1;
       PetscCall(DMPlexRestoreClosureIndices(c->dm, section, section, i, PETSC_TRUE, &numIdx, &idx, NULL, NULL));
     }

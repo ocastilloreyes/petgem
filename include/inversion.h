@@ -88,10 +88,7 @@ void imDataComponentFields(ImDataComponent comp, ReceiverField *numerator, Recei
  *                   datasets (the post-noise external observed data; default).
  *  - OBS_FM_NATIVE: an fm.csem responses HDF5 file's native per-source
  *                   /sources/src{k}/fields/{Ex..Hz} Vecs (source k -> frequency
- *                   row k), from which ratio components are formed. Lets a
- *                   forward run feed the inverse kernel directly, without the
- *                   Python reshape step (noise, if wanted, must already be
- *                   baked into that file).
+ *                   row k), from which ratio components are formed.
  */
 typedef enum { OBS_EXTERNAL = 0, OBS_FM_NATIVE = 1 } ObservedDataMode;
 
@@ -124,8 +121,7 @@ typedef struct {
   PetscReal gtol;       /**< Gradient convergence tolerance. */
   PetscReal rmsTol;     /**< RMS early-stop (<=0 off). */
 
-  /** RMS-plateau early stop, consumed by the L-BFGS loop (src/lbfgs.c).
-   *  Parsed with every other im.csem option. */
+  /** RMS-plateau early stop (src/lbfgs.c). */
   PetscReal rmsRelTol;      /**< Relative RMS-improvement threshold (0 = off). */
   PetscInt  rmsStallWindow; /**< Consecutive stalled iterations before stopping. */
 
@@ -153,8 +149,7 @@ typedef struct {
 
   /** (frequency, transmitter) entries of the unified bundle's /sources group,
    *  in order of first appearance. Populated by setupInversionSources and
-   *  freed by destroyInversionSources. Each entry's frequency lives in
-   *  imSources[i].freq; no separate frequency array is kept. */
+   *  freed by destroyInversionSources. */
   PetscInt      numFreqs;  /**< Number of entries. */
   ImCsemSource *imSources; /**< One source record per entry (numFreqs). */
 
@@ -165,13 +160,11 @@ typedef struct {
    *  0 (default) disables snapshots. Output dir is taken from -output_dir. */
   PetscInt snapshotInterval; /**< Snapshot interval (0 = disabled). */
 
-  /** Observed-data abstraction: which schema/file the misfit data is read
-   *  from (see ObservedDataMode). Set by readImParams from
-   *  -im_observed_mode. */
+  /** Observed-data mode, -im_observed_mode. */
   ObservedDataMode observedMode; /**< External vs fm-native source. */
 
   /** Path to the observed-data file. For OBS_EXTERNAL an empty string means
-   *  "use the unified bundle (common.inputFile)"; for OBS_FM_NATIVE it is the
+   *  the input bundle (common.inputFile); for OBS_FM_NATIVE it is the
    *  fm.csem responses HDF5 file. Set by -im_observed_file. */
   char observedFile[PETSC_MAX_PATH_LEN]; /**< Observed-data file (empty = bundle). */
 
@@ -216,7 +209,7 @@ typedef struct {
   PetscInt  *neighborList;    /**< Neighbor indices in the work vector. */
   PetscReal *neighborWeights; /**< Normalized 1/dist weights. */
   PetscReal *rowWeightSum;    /**< Sum of the 1/dist weights of each row before normalization; 1 for self-only rows. */
-  DM         dmOverlap;       /**< overlap=1 1-DOF/cell DM; NULL when not distributed. */
+  DM         dmOverlap;       /**< overlap=1 1-dof/cell DM; NULL when not distributed. */
   Vec        overlapLocal;    /**< Local work vector on dmOverlap. */
   Vec        overlapGlobal;   /**< Global vector on dmOverlap (ghost exchange). */
 } NeighborGraph;
@@ -269,10 +262,10 @@ typedef struct {
       PetscReal
           *chi2); /**< Misfit phi_k and sum |W (dObs - d)|^2 of frequency k (summed over ranks) and, with adjoint, the adjoint source. */
   PetscErrorCode (*predicted)(void *ctx, InversionContext *c, PetscInt k, PetscInt i); /**< Component i of frequency k into c->dPre. */
-  PetscErrorCode (*derivative)(
-      void *ctx, InversionContext *c, PetscInt k, PetscScalar *d,
-      PetscReal *
-          w); /**< Derivatives d[((i n + r) numColumns + col) NUM_RECEIVER_FIELDS + fld] of datum (i, r) of frequency k with respect to c->recv[col][fld] at receiver r, and weights w[i n + r] (0 for missing data); i the component, r the local receiver (ownership of c->dPre), n the local receivers. */
+  /** Derivatives d[((i n + r) numColumns + col) NUM_RECEIVER_FIELDS + fld] of datum (i, r) of frequency k with respect to
+   *  c->recv[col][fld] at receiver r, and weights w[i n + r] (0 for missing data); i the component, r the local receiver
+   *  (ownership of c->dPre), n the local receivers. */
+  PetscErrorCode (*derivative)(void *ctx, InversionContext *c, PetscInt k, PetscScalar *d, PetscReal *w);
   PetscErrorCode (*writeAttributes)(void *ctx, PetscViewer viewer); /**< Writes the error-model attributes of the inversion output. */
 } InversionDataFunctional;
 
@@ -297,8 +290,8 @@ struct InversionContext {
   const ImParams                      *imParams;           /**< Inversion parameters. */
   const InversionProblem              *problem;            /**< Right-hand-side provider and data functional. */
   DM                                   dm;                 /**< H(curl) DM. */
-  DM                                   dmConductivity;     /**< Conductivity DM (3 DOF/cell). */
-  DM                                   dmInversion;        /**< Inversion DM (1 DOF/cell, 2 with IM_VTI). */
+  DM                                   dmConductivity;     /**< Conductivity DM (3 dof/cell). */
+  DM                                   dmInversion;        /**< Inversion DM (1 dof/cell, 2 with IM_VTI). */
   Grid                                 grid;               /**< Finite-element grid descriptor. */
   Vec                                  conductivity;       /**< Current sigma model (local). */
   Vec                                  X0;                 /**< Starting log(rho), or log(rho_h) and log(rho_v) (global). */
@@ -311,7 +304,7 @@ struct InversionContext {
   Vec                                  notFixedMaskLocal;  /**< Same mask, local. */
 
   PetscReal         *allRms;       /**< RMS per evaluation. */
-  PetscReal         *gradNorms;    /**< ||g|| per accepted iteration (0 = initial model). */
+  PetscReal         *gradNorms;    /**< ||g|| per accepted iteration (0 = starting model). */
   PetscReal          lastRms;      /**< RMS of the last evaluation. */
   PetscReal          lastRegTerm;  /**< Tikhonov term of the last evaluation. */
   PetscInt           numEvals;     /**< Objective-gradient evaluations. */
@@ -373,9 +366,8 @@ PetscErrorCode readImParams(ImParams *imParams);
  * @brief Applies case-property defaults from the bundle to imParams.
  *
  * Reads the error_level attribute on /observed and the fixed_materials array
- * under /im_meta and applies them UNLESS the corresponding CLI override was
- * present (see the *FromCLI provenance flags). Safe to call even when the
- * bundle has no such entries - imParams keeps the readImParams defaults.
+ * under /im_meta when present and not set on the command line (see the
+ * *FromCli flags).
  *
  * @param[in]     bundleFile  Path to the unified PETGEM HDF5 bundle.
  * @param[in,out] imParams   Inversion parameters updated in place.
@@ -391,8 +383,7 @@ PetscErrorCode loadInversionMetaFromBundle(const char *bundleFile, ImParams *imP
  * Reads the bundle's /sources group and populates imParams->numFreqs and
  * imSources[]: one entry per (frequency, transmitter) pair of the rows, in
  * order of first appearance, holding the rows of that pair. Row k of the
- * observed data belongs to entry k. `bundleFile` is the same HDF5 path
- * consumed by loadModelInputs.
+ * observed data belongs to entry k.
  *
  * @param[in]     bundleFile  Path to the unified PETGEM HDF5 bundle.
  * @param[in,out] imParams   Inversion parameters whose sources are filled.
@@ -517,7 +508,7 @@ PetscErrorCode createSmoothingMatrix(MPI_Comm comm, const NeighborGraph *graph, 
  * on dmConductivity. Graph smoothing is applied to a local copy of X (zero
  * self-weight) before exp; X is not modified.
  *
- * @param[in]  dmInversion     DM for the inversion field (1 or 2 DOF/cell).
+ * @param[in]  dmInversion     DM for the inversion field (1 or 2 dof/cell).
  * @param[in]  dmConductivity  DM for the conductivity field.
  * @param[in]  X               Log-perturbation iterate (global).
  * @param[in]  X0              Starting log(rho), or log(rho_h) and log(rho_v) (global).
@@ -532,12 +523,10 @@ PetscErrorCode applyLogToSigma(DM dmInversion, DM dmConductivity, const Vec X, c
                                const NeighborGraph *graph);
 
 /**
- * @brief Writes a VTU snapshot of the current conductivity model (ρ = 1/σ).
+ * @brief Writes a VTU snapshot of the current conductivity model (rho = 1/sigma).
  *
- * Called after accepted L-BFGS steps when snapshotInterval > 0; the output
- * file is {output_dir}/{output_filename}_iter{N:05d}.pvtu, with one
- * {output_filename}_iter{N:05d}_p{rank:04d}.vtu piece per rank - the same
- * output stem the kernel's .h5 product uses.
+ * Called after accepted L-BFGS steps when snapshotInterval > 0. Writes
+ * {output_dir}/snapshots/iterNNNN.pvtu and one iterNNNN_rRRRR.vtu piece per rank.
  *
  * @param[in] ctx           Inversion context.
  * @param[in] acceptedIter  Index of the accepted iteration (used in filename).
@@ -552,7 +541,7 @@ PetscErrorCode writeInversionSnapshotVtu(const InversionContext *ctx, PetscInt a
  */
 typedef struct {
   PetscLogDouble     tSetup;           /**< Operators, RHS, receivers, observed data, KSPs. */
-  PetscLogDouble     tAssembly;        /**< Ms refill + A_f = K - iωμ·Ms. */
+  PetscLogDouble     tAssembly;        /**< Ms refill + A_f = K - i omega mu Ms. */
   PetscLogDouble     tSolver;          /**< Forward + adjoint solves. */
   PetscLogDouble     tGradient;        /**< Rest of the L-BFGS loop (gradient, smoothing, updates). */
   PetscLogDouble     tOutput;          /**< VTU snapshots + HDF5 results. */
@@ -597,9 +586,8 @@ PetscErrorCode runInversion(const ImParams *imParams, const InversionProblem *pr
  * @brief CSEM inversion driver (im.csem).
  *
  * `receivers` is the serial Vec (PETSC_COMM_SELF, length 3·N_recv) loaded by
- * loadModelInputs from /receivers in the unified PETGEM input HDF5. It is
- * consumed once by buildReceiverInterpolationMatrices; the caller retains
- * ownership for cleanup.
+ * loadModelInputs from /receivers in the unified PETGEM input HDF5. The
+ * caller destroys it.
  *
  * With background, the forward problems are solved for the secondary field:
  * sigma_b is compared with the starting model (X = 0), E_p,h is computed on

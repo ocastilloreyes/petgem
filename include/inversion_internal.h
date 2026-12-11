@@ -41,12 +41,12 @@
 PetscErrorCode buildNotFixedMask(const NeighborGraph *graph, DM dmInversion, const Grid *grid, Vec *maskGlobal, Vec *maskLocal);
 
 /**
- * @brief Clones the topology of @p dm with one scalar DOF per cell.
+ * @brief Clones the topology of @p dm with one scalar dof per cell.
  *
  * Registers a 1-component PetscFV as field 0 so cell data can be written to VTU.
  *
  * @param[in]  dm     DMPlex whose topology is cloned.
- * @param[out] cellDm 1-DOF/cell DM.
+ * @param[out] cellDm 1-dof/cell DM.
  *
  * @return PetscErrorCode PETSC_SUCCESS on success,
  *         or a PETSc error code otherwise.
@@ -54,11 +54,11 @@ PetscErrorCode buildNotFixedMask(const NeighborGraph *graph, DM dmInversion, con
 PetscErrorCode createCellScalarDm(DM dm, DM *cellDm);
 
 /**
- * @brief Clones the topology of @p dm with @p numComponents DOFs per cell.
+ * @brief Clones the topology of @p dm with @p numComponents dofs per cell.
  *
  * @param[in]  dm             DMPlex whose topology is cloned.
  * @param[in]  numComponents  Values per cell.
- * @param[out] cellDm         numComponents-DOF/cell DM.
+ * @param[out] cellDm         numComponents-dof/cell DM.
  *
  * @return PetscErrorCode PETSC_SUCCESS on success,
  *         or a PETSc error code otherwise.
@@ -95,7 +95,7 @@ static inline PetscInt imModelComponents(const ImParams *p) {
  *                            line-search trials that were rejected, so the RMS
  *                            history it indexes is not monotone.
  * @param[in] reasonStr       Human-readable convergence/stop reason.
- * @param[in] gradNorms       ||g|| per accepted iteration (entry 0 = initial model).
+ * @param[in] gradNorms       ||g|| per accepted iteration (entry 0 = starting model).
  * @param[in] numGradNorms    Entries in @p gradNorms: accepted steps + 1.
  * @param[in] dPre            Predicted data of the recovered model, component-major
  *                            numComponents x numFreqs x numReceivers (read on rank 0 only).

@@ -83,8 +83,4 @@ the four bodies separately.
 
 The 79 steps took 84 objective-gradient evaluations (4 rejected
 line-search trials, plus the initial evaluation). The step count is not
-reproducible to the unit: two runs on 112 tasks can differ by one step. The
-tolerances allow for it.
-
-The conductors recover more of their contrast than the resistors, as expected
-for CSEM data.
+reproducible to the unit: two runs on 112 tasks can differ by one step.

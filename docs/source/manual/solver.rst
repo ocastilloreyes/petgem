@@ -23,9 +23,8 @@ BDDC:
    -pc_bddc_use_deluxe_scaling 1
    -pc_bddc_coarse_pc_type lu
 
-``im.csem`` adds ``-ksp_rtol 1.0e-10``, because the adjoint solution enters the
-gradient. ``im.mt`` with BDDC needs the same tolerance. ``fm.tdcsem`` with BDDC also needs ``-ksp_rtol 1.0e-10``: with
-``1e-8`` the solver error accumulates over the time steps.
+``im.csem`` adds ``-ksp_rtol 1.0e-10``. ``im.mt`` and ``fm.tdcsem`` with BDDC need
+the same tolerance.
 
 When the operator is ``MATIS`` (``-dm_mat_type is``), **PETGEM** sets the
 preconditioner to ``PCBDDC`` and passes it the discrete gradient :math:`G` of
@@ -62,7 +61,7 @@ The inversion examples ship both blocks as ``configs/solver_bddc.txt`` and
 ``configs/solver_mumps.txt``. ``im.csem`` and ``im.mt`` use ``MATIS`` when no
 ``-dm_mat_type`` is given.
 
-A direct solve does not depend on the number of ranks, which is why the test
+A direct solve does not depend on the number of ranks.
 
 PETGEM-specific options
 -----------------------
@@ -73,10 +72,10 @@ PETGEM-specific options
    * - Option
      - Meaning
    * - ``-petgem_bddc_primal_sigma <S/m>``
-     - ``fm.csem`` only. Add the DOFs of cells with conductivity above this
+     - ``fm.csem`` only. Add the dofs of cells with conductivity above this
        value to the BDDC primal space. Off by default.
    * - ``-petgem_bddc_primal_check``
-     - With the option above, check the selected DOFs against the diagonal of
+     - With the option above, check the selected dofs against the diagonal of
        the operator.
    * - ``-petgem_validate_gradient``
      - Check the de Rham identity and the structure PCBDDC expects on the

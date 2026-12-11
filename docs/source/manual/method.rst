@@ -212,7 +212,7 @@ of the frequency-domain CSEM problem,
    l(v) = -i\,\omega\,\mu \int_\Gamma v\cdot\left(n\times\hat{H}\right) d\Gamma,
 
 the total field solves :math:`a(E, v) = l(v)` for all test functions, with no
-constrained boundary DOFs (``PETGEM_BC_NATURAL``). The matrix is the same
+constrained boundary dofs (``PETGEM_BC_NATURAL``). The matrix is the same
 :math:`A` assembled by ``assembleMaxwellOperator``. The right-hand side is the
 boundary integral, assembled by ``assembleMtBoundaryRhs`` (``src/mt.c``) with a
 triangle quadrature on every boundary face.

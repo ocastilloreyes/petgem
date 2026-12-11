@@ -283,7 +283,7 @@ static PetscErrorCode computeLayeredPrimary(const DM dm, const Grid *grid, CsemP
 
   PetscCall(DMGetLocalSection(dm, &section));
 
-  /* Number of cells of primary->cells that contain each DOF */
+  /* Number of cells of primary->cells that contain each dof */
   PetscCall(DMCreateLocalVector(dm, &numCells));
   PetscCall(VecZeroEntries(numCells));
   PetscCall(PetscMalloc1(nE, &ones));
@@ -551,7 +551,7 @@ PetscErrorCode createCsemPrimary(const CsemBackground *background, const DM dm, 
  * @brief Computes the primary field E_p,h of every source of the source sets.
  *
  * E_p,h is zero outside the closure of primary->cells (layered) and on the
- * constrained DOFs (model).
+ * constrained dofs (model).
  */
 PetscErrorCode computeCsemPrimary(PetscInt numSets, const CsemSourceSet sets[], const DM dm, const Grid *grid, const PetscBool extraCells[],
                                   CsemPrimary *primary) {
@@ -631,7 +631,7 @@ PetscErrorCode assembleCsemSecondaryRhs(const CsemPrimary *primary, const DM dm,
     PetscCall(VecZeroEntries(bLocal[r]));
   }
 
-  /* b_k = iωμ_k Σ_e M_e(σ_e - σ_b,e) E_p,h|_e */
+  /* b_k = i omega mu_k Σ_e M_e(σ_e - σ_b,e) E_p,h|_e */
   for (PetscInt c = grid->cellStart; c < grid->cellEnd; c++) {
     Cell cell, cellB;
 

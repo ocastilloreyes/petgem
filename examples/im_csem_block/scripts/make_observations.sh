@@ -9,8 +9,7 @@
 #   true model -> forward modeling -> [ observations + noise ] ->
 #   inversion -> recovered model
 #
-# It calls the general utility utils/make_observed.py with fixed parameters,
-# so the noise realisation is reproducible. The seed is set below, stored in
+# It calls utils/make_observed.py with fixed parameters. The seed is set below, stored in
 # the output file and quoted in reference/reference_metrics.json. Changing
 # SEED or ERROR_LEVEL invalidates the reference metrics.
 #

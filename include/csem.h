@@ -4,8 +4,8 @@
  * Date: 2026-10-09
  *
  * Description:
- * CSEM physics: transmitters, the PEC grid, the dipole right-hand side and the
- * fields at the receivers.
+ * CSEM physics: transmitters, the PEC grid, the right-hand side of the source
+ * records and the fields at the receivers.
  */
 
 #ifndef CSEM_H
@@ -307,7 +307,7 @@ PetscErrorCode csemSourceInCells(const DM dm, const Grid *grid, const PetscBool 
 /**
  * @brief Assembles the CSEM right-hand side matrix.
  *
- * Produces B with one column per transmitter, with Dirichlet boundary DOFs
+ * Produces B with one column per transmitter, with Dirichlet boundary dofs
  * eliminated, ready for solveMaxwellSystem. Column t is constFactor times the
  * sum over the records of transmitter t of
  *   electric dipole:  <N_j, I L d> at the position,
@@ -322,7 +322,7 @@ PetscErrorCode csemSourceInCells(const DM dm, const Grid *grid, const PetscBool 
  *                          records of a transmitter are summed).
  * @param[in]  dm           DMPlex mesh and H(curl) discretization.
  * @param[in]  grid         Finite-element grid descriptor.
- * @param[in]  constFactor  Scaling of B (iωμ in the frequency domain).
+ * @param[in]  constFactor  Scaling of B (i omega mu in the frequency domain).
  * @param[out] B            Assembled right-hand side matrix.
  *
  * @return PetscErrorCode PETSC_SUCCESS on success,
@@ -336,7 +336,7 @@ PetscErrorCode assembleCsemRhs(const CsemSourceSet sources, const DM dm, const G
  * @brief Computes electric and magnetic fields at receivers (forward kernel).
  *
  * Locates the receivers in the mesh, interpolates the H(curl) solution X to
- * obtain E (and H via H = curl(E)/(iωμ)) at each receiver, and writes a
+ * obtain E (and H via H = curl(E)/(i omega mu)) at each receiver, and writes a
  * SINGLE HDF5 response file containing every source. The file layout is:
  *
  *   /                              root attrs: petgem_version, input_filename,

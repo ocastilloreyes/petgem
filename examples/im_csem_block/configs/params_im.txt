@@ -11,5 +11,5 @@
 -im_rms_tol                  1.05
 -im_snapshot_interval        1
 
-# Plateau exit. The rule stops the run when -im_rms_tol is UNREACHABLE
+# RMS-plateau stop
 -im_rms_rtol                 1.0e-4

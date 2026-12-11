@@ -218,7 +218,7 @@ static PetscErrorCode copyOwned(const NeighborGraph *graph, Vec from, Vec to) {
 }
 
 /**
- * @brief Clones the topology of @p dm with @p numComponents DOFs per cell.
+ * @brief Clones the topology of @p dm with @p numComponents dofs per cell.
  */
 PetscErrorCode createCellDm(DM dm, PetscInt numComponents, DM *cellDm) {
   PetscFunctionBeginUser;
@@ -251,7 +251,7 @@ PetscErrorCode createCellDm(DM dm, PetscInt numComponents, DM *cellDm) {
 }
 
 /**
- * @brief Clones the topology of @p dm with one scalar DOF per cell.
+ * @brief Clones the topology of @p dm with one scalar dof per cell.
  */
 PetscErrorCode createCellScalarDm(DM dm, DM *cellDm) {
   PetscFunctionBeginUser;
@@ -305,8 +305,14 @@ PetscErrorCode buildNeighborSmoothingGraph(const DM dm, const Grid *grid, const 
 }
 
 /**
- * @brief Applies two Jacobi smoothing sweeps to a 1-DOF/cell local
+ * @brief Applies two Jacobi smoothing sweeps to a 1-dof/cell local
  *        vector.
+ *
+ * @param[in]     graph  Neighbor smoothing graph.
+ * @param[in,out] v      Local vector of one value per cell.
+ *
+ * @return PetscErrorCode PETSC_SUCCESS on success,
+ *         or a PETSc error code otherwise.
  */
 static PetscErrorCode smoothScalar(const NeighborGraph *graph, Vec v) {
   PetscFunctionBeginUser;
@@ -334,6 +340,13 @@ static PetscErrorCode smoothScalar(const NeighborGraph *graph, Vec v) {
 
 /**
  * @brief Values per cell of a per-cell local vector.
+ *
+ * @param[in]  graph  Neighbor smoothing graph.
+ * @param[in]  v      Per-cell local vector.
+ * @param[out] bs     Values per cell.
+ *
+ * @return PetscErrorCode PETSC_SUCCESS on success,
+ *         or a PETSc error code otherwise.
  */
 static PetscErrorCode valuesPerCell(const NeighborGraph *graph, Vec v, PetscInt *bs) {
   PetscFunctionBeginUser;
@@ -484,7 +497,7 @@ PetscErrorCode buildNotFixedMask(const NeighborGraph *graph, DM dmInversion, con
  *
  * One value per cell: sigma_x = sigma_y = sigma_z. Two: sigma_x = sigma_y from
  * the first and sigma_z from the second. X and X0 are global Vecs on
- * dmInversion; sigmaModel is the local 3-DOF/cell conductivity Vec. X itself
+ * dmInversion; sigmaModel is the local 3-dof/cell conductivity Vec. X itself
  * is not modified.
  */
 PetscErrorCode applyLogToSigma(DM dmInversion, DM dmConductivity, const Vec X, const Vec X0, Vec sigmaModel, const Grid *grid,

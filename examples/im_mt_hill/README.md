@@ -13,8 +13,7 @@ true model --> fm.mt --> observations + noise --> im.mt --> recovered model
 ```
 
 In the `topo` stage the true model is in the model space of the inversion
-mesh, so the exact answer is 100 Ω·m everywhere and RMS = 1 is attainable. The
-`block` stage adds a conductor and computes the data on another mesh.
+mesh. The `block` stage adds a conductor and computes the data on another mesh.
 
 Geometry, survey and configs are committed. Meshes, bundles, observations and
 results are generated in `outputs/`.
@@ -49,11 +48,7 @@ the 1D field on the boundaries.
 No site lies on the foot (|x| or |y| = 1000 m) or on the top edge (225 m) of
 the hill. At the 12 sites on the diagonal edges, the symmetric pairs of the
 `bg` responses differ by 7 to 14 % in apparent resistivity (under 4 % at the
-other sites), so the inversion leaves them out.
-
-At 5 %, the block changes the RMS of the true background from 1.00 to 1.07
-and an inversion stopped at 1.05 fits 27 % of its signal; at 2.5 % the
-background starts at 1.28 and the stop at 1.05 fits 83 %.
+other sites); the inversion does not use them.
 
 ## Meshes
 
@@ -186,12 +181,10 @@ slice (z = -250 m for `topo`, -750 m for `block`).
 
 - **Stopping.** `topo` stops at RMS = 1.0 and `block` at 1.05
   (`configs/params_im_<stage>.txt`), or on the gradient test `|g|/|x|`
-  (1e-5; 1e-8 in `topo`, where |x| ≈ ln(10) √25705 ≈ 370 when the core
-  reaches 100 Ω·m and 1e-5 stops at RMS 1.10). The impedance floor of each
+  (1e-5; 1e-8 in `topo`). The impedance floor of each
   stage is also in that file and matches `make_observations.sh`.
 - **Regularization.** λ = 0.01. N in λ‖X‖²/N is the number of cells of the
-  mesh (79,249), so the term is about 0.017 for X = -ln 10 in the 25,705 core
-  cells. The model is log ρ = S²X + log ρ₀, with S the neighbor average of
+  mesh (79,249). The model is log ρ = S²X + log ρ₀, with S the neighbor average of
   zero self-weight; fixed cells keep X = 0 inside that average.
 - **Snapshots.** Every 10 iterations and the last one, in
   `outputs/<STAGE>/snapshots/`. A rerun with other options needs its own

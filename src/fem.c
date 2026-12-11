@@ -5,7 +5,7 @@
  *
  * Description:
  * Finite element computations for PETGEM (fe_nedelec.c for H(curl), fe_nodal.c for H1), for
- * orders order = 1..6.
+ * orders 1 to 6.
  *
  * This file provides:
  *   - generic geometry / quadrature helpers (independent of the FE family);
@@ -19,10 +19,8 @@
  * Orientation is geometric. The reference tetrahedron edge that occupies DMPlex
  * closure slot E joins the local cell vertices femEdgeV[femEdgeSlot[E]].
  * Its sign is +1 when those vertices are already in ascending lexicographic
- * coordinate order and -1 otherwise. Because the two cells sharing an edge see
- * the same physical vertices, they choose the same sign, so the global Nedelec
- * and H1 spaces are conforming and the discrete gradient is exact (K_e G_e = 0).
- * There are therefore no external per-DOF sign multipliers.
+ * coordinate order and -1 otherwise. The two cells sharing an edge choose the
+ * same sign, so the Nedelec and H1 spaces are conforming and K_e G_e = 0.
  */
 
 /* PETSc libraries */
@@ -46,7 +44,7 @@ static const PetscInt femFaceSlot[NUM_FACES_PER_CELL] = {3, 2, 1, 0};
 static const PetscInt femFaceV[NUM_FACES_PER_CELL][3] = {{1, 2, 3}, {0, 3, 2}, {0, 1, 3}, {0, 2, 1}};
 
 /* The six triangle face transforms applied to primal basis values (one per
-   triangle orientation), used to mix the per-node tangent DOF pairs on a face. */
+   triangle orientation), used to mix the per-node tangent dof pairs on a face. */
 static const PetscReal femFaceTinv[6][2][2] = {{{1, 0}, {0, 1}},   {{-1, -1}, {0, 1}}, {{-1, -1}, {1, 0}},
                                                {{1, 0}, {-1, -1}}, {{0, 1}, {-1, -1}}, {{0, 1}, {1, 0}}};
 
@@ -139,10 +137,7 @@ static PetscErrorCode femGaussPoints3D(PetscInt m, PetscReal **points, PetscReal
   PetscInt         qdim, qNc, qn;
   PetscReal        wsum = 0.0;
 
-  /* Generate a Stroud conical rule on the biunit reference simplex [-1,1]^3 and
-       map it affinely to the unit tetrahedron used by the element bases:
-       x_unit = (x_biunit + 1)/2, w_unit = w_biunit / 2^NUM_DIMENSIONS. The mapped
-       weights then sum to the unit-tet volume 1/6. */
+  /* Biunit simplex -> unit tetrahedron: x = (x_biunit + 1)/2, w = w_biunit / 2^NUM_DIMENSIONS */
   PetscCall(PetscDTStroudConicalQuadrature(NUM_DIMENSIONS, 1, m, -1.0, 1.0, &quad));
   PetscCall(PetscQuadratureGetData(quad, &qdim, &qNc, &qn, &qpts, &qwts));
 
@@ -158,8 +153,7 @@ static PetscErrorCode femGaussPoints3D(PetscInt m, PetscReal **points, PetscReal
   }
   PetscCall(PetscQuadratureDestroy(&quad));
 
-  /* Guard the biunit->unit convention: the rule must integrate 1 over the unit
-       tetrahedron, i.e. the mapped weights must sum to its volume 1/6. */
+  /* The weights sum to the unit-tetrahedron volume 1/6 */
   PetscCheck(PetscAbsReal(wsum - 1.0 / 6.0) < 1.0e-10, PETSC_COMM_SELF, PETSC_ERR_PLIB,
              "femGaussPoints3D: weights sum to %g, expected 1/6 (quadrature convention mismatch)", (double)wsum);
 
@@ -299,7 +293,7 @@ static inline PetscBool femCoordLess(const PetscReal *vc, PetscInt vi, PetscInt 
  *
  * This function reports the triangle-orientation index (0..5) that maps the test
  * vertex ordering onto the base ordering, matching PETGEM convention for mixing
- * the per-node tangent DOF pairs on a face.
+ * the per-node tangent dof pairs on a face.
  *
  * @param[in] base  Base (canonical) triangle vertex ordering.
  * @param[in] test  Test triangle vertex ordering.
@@ -322,7 +316,7 @@ static inline PetscInt femTriOri(const PetscInt base[3], const PetscInt test[3])
 /**
  * @brief Maps a triangular-grid node (i, j) to its index within a face loop.
  *
- * This function returns the linear position of node (i, j) in a face's DOF node
+ * This function returns the linear position of node (i, j) in a face's dof node
  * loop, matching the enumeration used on the Nedelec and H1 sides.
  *
  * @param[in] m  Triangular-grid size parameter.
@@ -343,9 +337,9 @@ static inline PetscInt femTriLoopIndex(PetscInt m, PetscInt i, PetscInt j) {
  * linear in `in`, so it serves both values and curls. Orientation is geometric:
  * every shared entity is oriented by the lexicographic order of its vertex
  * coordinates (identical for the two cells sharing it), so the global spaces are
- * conforming. Edges reverse and negate their DOFs when reversed; faces permute
- * their node grid and mix each tangent DOF pair by the triangle transform T;
- * interior DOFs are never shared and map by identity.
+ * conforming. Edges reverse and negate their dofs when reversed; faces permute
+ * their node grid and mix each tangent dof pair by the triangle transform T;
+ * interior dofs are never shared and map by identity.
  *
  * The closure slot layout (interior, then faces (4 x p(p-1)), then edges
  * (6 x p)) matches the DMPlex closure; the PETGEM native layout is edges, then
@@ -362,7 +356,7 @@ static void femOrient(PetscInt p, const PetscReal *vc, const PetscReal *in, Pets
   const PetscInt mEdge = 0, mFace = NUM_EDGES_PER_CELL * p, mInt = NUM_EDGES_PER_CELL * p + NUM_FACES_PER_CELL * dpf;
   const PetscInt pm2 = p - 2;
 
-  /* edges: p DOFs; a reversed edge reverses their order and negates them. */
+  /* edges: p dofs; a reversed edge reverses their order and negates them. */
   for (PetscInt i = 0; i < NUM_EDGES_PER_CELL; i++) {
     const PetscInt  me  = femEdgeSlot[i];
     const PetscBool rev = femCoordLess(vc, femEdgeV[me][1], femEdgeV[me][0]);
@@ -376,7 +370,7 @@ static void femOrient(PetscInt p, const PetscReal *vc, const PetscReal *in, Pets
     }
   }
 
-  /* faces: p(p-1)/2 nodes x 2 tangent DOFs; permute nodes + mix pairs by T(Fo). */
+  /* faces: p(p-1)/2 nodes x 2 tangent dofs; permute nodes + mix pairs by T(Fo). */
   for (PetscInt i = 0; i < NUM_FACES_PER_CELL; i++) {
     const PetscInt  fm     = femFaceSlot[i];
     const PetscInt *fv     = femFaceV[fm];
@@ -439,7 +433,7 @@ static inline PetscReal femDeterminant(PetscReal J[NUM_DIMENSIONS][NUM_DIMENSION
  * Piola J^T * refCurl / det, producing the physical values NiReal and curls
  * curlReal ([NUM_DIMENSIONS][dof]).
  *
- * @param[in]  dof          Number of DOFs.
+ * @param[in]  dof          Number of dofs.
  * @param[in]  jacobian     Cell Jacobian J = F^T.
  * @param[in]  invJacobian  Inverse Jacobian J^{-1}.
  * @param[in]  det          Determinant of the Jacobian.
@@ -549,7 +543,7 @@ static PetscErrorCode femDenseInverse(PetscInt N, PetscReal *A, PetscReal *Ainv)
  * coefficients follow from native ones as c = O^{-T} c_native.
  *
  * @param[in]  order         Nedelec order.
- * @param[in]  dof           Number of Nedelec DOFs per cell.
+ * @param[in]  dof           Number of Nedelec dofs per cell.
  * @param[in]  vertexCoords  Cell vertex coordinates (4x3) driving orientation.
  * @param[out] O             Work array (dof x dof, row-major); overwritten.
  * @param[out] Oinv          Inverse O^{-1} (dof x dof, row-major).
@@ -728,7 +722,7 @@ static PetscErrorCode femBasisFunctions(PetscInt order, const PetscReal *vertexC
  *
  * This function builds the local discrete-gradient block G by direct
  * interpolation: the native coefficient of grad(phi_j) is
- * Gnat[m][j] = grad(phi_j)(node_m) . tangent_m (Nedelec DOF node/tangent from
+ * Gnat[m][j] = grad(phi_j)(node_m) . tangent_m (Nedelec dof node/tangent from
  * feNedelecGetDofInfo, H1 reference gradient from feNodalH1Shape). The Nedelec
  * rows are then mapped to closure order via G = O^{-T} Gnat, where O is
  * femOrient's native->closure map (built by applying femOrient to the identity
@@ -742,13 +736,6 @@ static PetscErrorCode femBasisFunctions(PetscInt order, const PetscReal *vertexC
  *         or a PETSc error code otherwise.
  */
 static PetscErrorCode femDiscreteGradient(PetscInt order, const PetscReal *vertexCoords, PetscReal **gradientMatrix) {
-  /* Discrete gradient by direct interpolation: the native coefficient of grad(phi_j)
-       is Gnat[m][j] = grad(phi_j)(node_m) . tangent_m (Nedelec dof node/tangent from
-       feNedelecGetDofInfo, H1 reference gradient from feNodalH1Shape); the Nedelec rows
-       are then mapped to closure order via G = O^{-T} Gnat, with O = femOrient's
-       native->closure map (built by applying femOrient to the identity and inverting).
-       Entries below clampTol are set to exact zero. */
-
   PetscFunctionBeginUser;
 
   PetscCall(femEnsureNedelec(order));
@@ -800,8 +787,8 @@ static PetscErrorCode femDiscreteGradient(PetscInt order, const PetscReal *verte
  * @brief Interpolates vector fields onto the Nedelec space of one cell.
  *
  * This function evaluates the fields at the physical points of the distinct
- * Nedelec DOF nodes, x = v0 + J^T node. The native coefficient of DOF m is
- * (J F(x_m)) . tangent_m, the covariant pullback of F against the DOF tangent
+ * Nedelec dof nodes, x = v0 + J^T node. The native coefficient of dof m is
+ * (J F(x_m)) . tangent_m, the covariant pullback of F against the dof tangent
  * (feNedelecGetDofInfo); the coefficients are then mapped to closure order via
  * c = O^{-T} c_native, as in femDiscreteGradient.
  *
@@ -832,7 +819,7 @@ static PetscErrorCode femInterpolate(PetscInt order, const PetscReal *vertexCoor
   PetscScalar *values, *native;
   PetscReal    nodes[FEM_MAX_ND_DOF * NUM_DIMENSIONS] = {0};
 
-  /* Distinct DOF nodes; nodeOf[m] is the node of DOF m */
+  /* Distinct dof nodes; nodeOf[m] is the node of dof m */
   for (PetscInt m = 0; m < dof; m++) {
     PetscReal node[NUM_DIMENSIONS];
     PetscInt  n = 0;
@@ -927,12 +914,6 @@ PetscErrorCode computeVectorRotation(const PetscReal azimuth, const PetscReal di
 
 /**
  * @brief Allocates and fills the 3D quadrature rule for a basis order.
- *
- * @param[in]  order       Basis order driving the quadrature degree.
- * @param[out] quadrature  Rule; release it with destroyQuadrature3D().
- *
- * @return PetscErrorCode PETSC_SUCCESS on success,
- *         or a PETSc error code otherwise.
  */
 PetscErrorCode createQuadrature3D(const PetscInt order, Quadrature3D *quadrature) {
   PetscFunctionBeginUser;
@@ -951,11 +932,6 @@ PetscErrorCode createQuadrature3D(const PetscInt order, Quadrature3D *quadrature
 
 /**
  * @brief Frees a rule created by createQuadrature3D().
- *
- * @param[in,out] quadrature  Rule to free.
- *
- * @return PetscErrorCode PETSC_SUCCESS on success,
- *         or a PETSc error code otherwise.
  */
 PetscErrorCode destroyQuadrature3D(Quadrature3D *quadrature) {
   PetscFunctionBeginUser;
@@ -970,12 +946,6 @@ PetscErrorCode destroyQuadrature3D(Quadrature3D *quadrature) {
 
 /**
  * @brief Allocates and fills the 2D quadrature rule for a basis order.
- *
- * @param[in]  order       Basis order driving the quadrature degree.
- * @param[out] quadrature  Rule; release it with destroyQuadrature2D().
- *
- * @return PetscErrorCode PETSC_SUCCESS on success,
- *         or a PETSc error code otherwise.
  */
 PetscErrorCode createQuadrature2D(const PetscInt order, Quadrature2D *quadrature) {
   PetscFunctionBeginUser;
@@ -993,11 +963,6 @@ PetscErrorCode createQuadrature2D(const PetscInt order, Quadrature2D *quadrature
 
 /**
  * @brief Frees a rule created by createQuadrature2D().
- *
- * @param[in,out] quadrature  Rule to free.
- *
- * @return PetscErrorCode PETSC_SUCCESS on success,
- *         or a PETSc error code otherwise.
  */
 PetscErrorCode destroyQuadrature2D(Quadrature2D *quadrature) {
   PetscFunctionBeginUser;
@@ -1012,13 +977,6 @@ PetscErrorCode destroyQuadrature2D(Quadrature2D *quadrature) {
 
 /**
  * @brief Allocates a zeroed rows x cols matrix as row pointers into one block.
- *
- * @param[in]  rows  Number of rows.
- * @param[in]  cols  Number of columns.
- * @param[out] M     Matrix; M[0] is the contiguous row-major block. Free with destroyDenseRows().
- *
- * @return PetscErrorCode PETSC_SUCCESS on success,
- *         or a PETSc error code otherwise.
  */
 PetscErrorCode createDenseRows(PetscInt rows, PetscInt cols, PetscReal ***M) {
   PetscFunctionBeginUser;
@@ -1030,11 +988,6 @@ PetscErrorCode createDenseRows(PetscInt rows, PetscInt cols, PetscReal ***M) {
 
 /**
  * @brief Frees a matrix created by createDenseRows() (NULL-safe).
- *
- * @param[in,out] M  Matrix; set to NULL.
- *
- * @return PetscErrorCode PETSC_SUCCESS on success,
- *         or a PETSc error code otherwise.
  */
 PetscErrorCode destroyDenseRows(PetscReal ***M) {
   PetscFunctionBeginUser;
@@ -1045,12 +998,6 @@ PetscErrorCode destroyDenseRows(PetscReal ***M) {
 
 /**
  * @brief Allocates a zeroed basis-value buffer N[d][dof], d in [0,3).
- *
- * @param[in]  numDof  Number of DOFs per cell.
- * @param[out] N       Buffer; release it with destroyBasisValues().
- *
- * @return PetscErrorCode PETSC_SUCCESS on success,
- *         or a PETSc error code otherwise.
  */
 PetscErrorCode createBasisValues(const PetscInt numDof, PetscReal ***N) {
   PetscFunctionBeginUser;
@@ -1063,11 +1010,6 @@ PetscErrorCode createBasisValues(const PetscInt numDof, PetscReal ***N) {
 
 /**
  * @brief Frees a buffer created by createBasisValues().
- *
- * @param[in,out] N  Buffer to free (set to NULL).
- *
- * @return PetscErrorCode PETSC_SUCCESS on success,
- *         or a PETSc error code otherwise.
  */
 PetscErrorCode destroyBasisValues(PetscReal ***N) {
   PetscFunctionBeginUser;
@@ -1091,9 +1033,6 @@ PetscErrorCode destroyBasisValues(PetscReal ***N) {
  * Jacobian internally.
  */
 PetscErrorCode computeCellJacobian(Cell *cell) {
-  /* Geometric Jacobian of the affine reference -> physical map, used for point
-   * location / degeneracy checks. Rows are (v1-v0), (v2-v0), (v3-v0); the FE
-   * routines build their own reference-consistent Jacobian internally. */
   PetscFunctionBeginUser;
 
   PetscReal coFactorMatrix[NUM_DIMENSIONS][NUM_DIMENSIONS], adjugateMatrix[NUM_DIMENSIONS][NUM_DIMENSIONS];
@@ -1170,8 +1109,7 @@ PetscErrorCode computeElementalMatrices(const FemSpace *fem, const Cell *cell, c
  *
  * This function builds the cell Jacobian and evaluates the physical, oriented
  * Nedelec basis values (and curls) at the given reference point. Passing
- * NiCurl = NULL skips returning the curls (a scratch buffer is used internally,
- * since the reference evaluator always produces them).
+ * NiCurl = NULL skips the curls.
  */
 PetscErrorCode evaluateNedelecBasis(const FemSpace *fem, const Cell *cell, const PetscReal point[NUM_DIMENSIONS], PetscReal **Ni,
                                     PetscReal **NiCurl) {
@@ -1182,8 +1120,7 @@ PetscErrorCode evaluateNedelecBasis(const FemSpace *fem, const Cell *cell, const
   if (NiCurl) {
     PetscCall(femBasisFunctions(fem->order, cell->coordinates, jacobian, invJacobian, point, Ni, NiCurl));
   } else {
-    /* Caller wants values only; the reference evaluator always produces curls,
-     * so hand it a scratch buffer for them. */
+    /* Values only: scratch buffer for the curls */
     const PetscInt dof = fem->numDofInCell;
     PetscReal     *flat, *curlScratch[NUM_DIMENSIONS];
     PetscCall(PetscMalloc1(NUM_DIMENSIONS * dof, &flat));
@@ -1202,7 +1139,7 @@ PetscErrorCode evaluateNedelecBasis(const FemSpace *fem, const Cell *cell, const
  * @brief Builds the high-order discrete gradient block for one cell.
  *
  * This function delegates to the reference core to build the per-cell discrete
- * gradient block G_e (rows = Nedelec DOFs, columns = P_order H1 DOFs, both in
+ * gradient block G_e (rows = Nedelec dofs, columns = P_order H1 dofs, both in
  * DMPlex closure order), the curl-kernel operator consumed by
  * PCBDDCSetDiscreteGradient.
  */

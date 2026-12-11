@@ -23,7 +23,7 @@ static char fmHelp[] = "========================================================
  PETGEM  fm.csem  --  CSEM forward modeling kernel\n\
 ================================================================\n\
 \n\
- Computes the 3-D controlled-source EM response on a tetrahedral\n\
+ Computes the 3D controlled-source EM response on a tetrahedral\n\
  mesh using high-order (1..6) Nedelec finite elements.\n\
 \n\
 QUICK START\n\

@@ -29,14 +29,14 @@ typedef struct {
  * When A is a MATIS matrix and G is provided, the preconditioner is set to
  * PCBDDC and G is registered via PCBDDCSetDiscreteGradient at order = order to
  * capture the curl kernel for H(curl) problems. G is the high-order discrete
- * gradient G: Nédélec_order -> P_order H1 from assembleMaxwellOperator.
+ * gradient G: Nedelec_order -> P_order H1 from assembleMaxwellOperator.
  *
  * @param[in]  dm    DMPlex mesh; its communicator drives the parallel solve.
  * @param[in]  A     System matrix (H(curl) FEM operator).
  * @param[in]  B     Right-hand side matrix, one column per source.
  * @param[in]  G     Discrete-gradient hint for PCBDDC; may be NULL when A is
  *                   not of type MATIS.
- * @param[in]  order  Nédélec basis order (registered with the gradient in PCBDDC).
+ * @param[in]  order  Nedelec basis order (registered with the gradient in PCBDDC).
  * @param[in]  primalVertices  Optional PCBDDC primal vertices (may be NULL).
  * @param[out] X     Solution matrix, created internally (caller destroys).
  * @param[out] info  Iterations, converged reason and solver name.
@@ -67,14 +67,14 @@ PetscErrorCode getSolverName(KSP ksp, char name[], size_t len);
  *
  * Used by the forward solver (solveMaxwellSystem) and the inverse solver
  * (createFrequencyKsp). When A is MATIS and G is non-NULL, sets PC to PCBDDC,
- * registers one local field spanning all local DOFs and registers G via
+ * registers one local field spanning all local dofs and registers G via
  * PCBDDCSetDiscreteGradient(). Otherwise it is a no-op and the caller's PC
  * stays in place.
  *
  * @param[in,out] ksp             KSP whose preconditioner is configured.
  * @param[in]     A               System matrix (probed for MATIS).
  * @param[in]     G               Discrete gradient (may be NULL).
- * @param[in]     order           Nédélec basis order registered with the gradient.
+ * @param[in]     order           Nedelec basis order registered with the gradient.
  * @param[in]     primalVertices  Extra PCBDDC primal vertices in global numbering (may be NULL).
  *
  * @return PetscErrorCode PETSC_SUCCESS on success,
@@ -85,7 +85,7 @@ PetscErrorCode setupBddcFromPetgemGradient(KSP ksp, Mat A, Mat G, PetscInt order
 /**
  * @brief Builds the optional PCBDDC primal vertices from the options database.
  *
- * Off unless -petgem_bddc_primal_sigma <S/m> is given: the DOFs of the cells
+ * Off unless -petgem_bddc_primal_sigma <S/m> is given: the dofs of the cells
  * above that conductivity become primal. -petgem_bddc_primal_check verifies
  * the selection against the diagonal of @p A.
  *

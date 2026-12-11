@@ -23,7 +23,7 @@ static char tdHelp[] = "========================================================
  PETGEM  fm.tdcsem  --  time-domain CSEM forward modeling kernel\n\
 ================================================================\n\
 \n\
- Computes the 3-D transient controlled-source EM response on a\n\
+ Computes the 3D transient controlled-source EM response on a\n\
  tetrahedral mesh using high-order (1..6) Nedelec finite elements\n\
  and BDF2 or backward Euler time stepping with adaptive step\n\
  doubling.\n\

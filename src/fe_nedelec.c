@@ -14,7 +14,7 @@
 /* PETGEM functions */
 #include "fe_nedelec.h"
 
-/* Reference tangents of the six Nedelec DOF families (edges and the derived
+/* Reference tangents of the six Nedelec dof families (edges and the derived
  * face/interior directions), indexed by dof2tk. */
 static const PetscReal feNdTangents[6][3] = {{1., 0., 0.}, {0., 1., 0.}, {0., 0., 1.}, {-1., 1., 0.}, {-1., 0., 1.}, {0., -1., 1.}};
 /* Barycenter shift applied to the raw curl-conforming basis factors. */
@@ -22,7 +22,7 @@ static const PetscReal feNdCenter = 0.25;
 
 struct FeNedelec {
   PetscInt   order;  /* polynomial order p */
-  PetscInt   dof;    /* number of H(curl) DOFs */
+  PetscInt   dof;    /* number of H(curl) dofs */
   PetscReal *Ti;     /* dof x dof, row-major: Ti[n*dof + o] = (T^{-1})_{n,o} */
   PetscReal *nodes;  /* dof x 3, row-major: defining-functional node coords */
   PetscInt  *dof2tk; /* dof: tangent index in [0,5] of each functional */
@@ -125,7 +125,7 @@ static void feNdGaussLegendre01(PetscInt n, PetscReal *pts) {
  * gradient-type block (three Cartesian directions per Chebyshev product), the
  * two mixed rotational blocks and the final rotational block. The 1D factors
  * sx, sy, sz, sl are the Chebyshev values in x, y, z and lambda = 1-x-y-z
- * supplied by the caller. The resulting U is later dualized against the DOF
+ * supplied by the caller. The resulting U is later dualized against the dof
  * functionals to obtain the nodal basis.
  *
  * @param[in]  order  Polynomial order p.
@@ -261,13 +261,13 @@ static void feNdRawCurl(PetscInt order, PetscReal x, PetscReal y, PetscReal z, c
 }
 
 /**
- * @brief Builds the Nedelec DOF nodes and their tangent indices.
+ * @brief Builds the Nedelec dof nodes and their tangent indices.
  *
  * This function fills the defining-functional node coordinates (nodes, dof x 3
- * row-major) and the per-DOF tangent index (dof2tk, into feNdTangents) in the
+ * row-major) and the per-dof tangent index (dof2tk, into feNdTangents) in the
  * canonical MFEM order: the six edges first (order points each), then the four
- * faces (two tangent DOFs per face node), then the interior (three tangent
- * DOFs per node). Edge, face and interior nodes are placed from the open
+ * faces (two tangent dofs per face node), then the interior (three tangent
+ * dofs per node). Edge, face and interior nodes are placed from the open
  * Gauss-Legendre point sets eop, fop and iop; face and interior nodes are
  * barycentrically normalized onto their entity.
  *
@@ -275,8 +275,8 @@ static void feNdRawCurl(PetscInt order, PetscReal x, PetscReal y, PetscReal z, c
  * @param[in]  eop     Open Gauss-Legendre points for edges (p entries).
  * @param[in]  fop     Open Gauss-Legendre points for faces (p-1 entries).
  * @param[in]  iop     Open Gauss-Legendre points for the interior (p-2 entries).
- * @param[out] nodes   DOF node coordinates, dof x 3 row-major.
- * @param[out] dof2tk  Per-DOF tangent index in [0, 5].
+ * @param[out] nodes   Node coordinates of the dofs, dof x 3 row-major.
+ * @param[out] dof2tk  Per-dof tangent index in [0, 5].
  */
 static void feNdBuildNodes(PetscInt p, const PetscReal *eop, const PetscReal *fop, const PetscReal *iop, PetscReal *nodes,
                            PetscInt *dof2tk) {
@@ -348,7 +348,7 @@ static void feNdBuildNodes(PetscInt p, const PetscReal *eop, const PetscReal *fo
  * copied into an internal working buffer); Ainv is initialized to the identity
  * and transformed alongside the working copy. A singular column (near-zero
  * pivot) raises a PETSc error. It is used to dualize the raw Nedelec space
- * against the DOF functionals (Vandermonde inverse).
+ * against the dof functionals (Vandermonde inverse).
  *
  * @param[in]  N     Matrix dimension.
  * @param[in]  A     Input matrix, N x N row-major.
@@ -430,7 +430,7 @@ static PetscErrorCode feNdInvert(PetscInt N, const PetscReal *A, PetscReal *Ainv
 }
 
 /**
- * @brief Number of H(curl) DOFs for a Nedelec element of the given order.
+ * @brief Number of H(curl) dofs for a Nedelec element of the given order.
  *
  * This function returns the dimension of the arbitrary-order Nedelec space on
  * a tetrahedron, order*(order+2)*(order+3)/2, or 0 for a non-positive order.
@@ -449,8 +449,8 @@ PetscInt feNedelecDofCount(PetscInt order) {
  *
  * This function allocates an opaque Nedelec handle, computes the open
  * Gauss-Legendre defining points for edges, faces and the interior, builds the
- * DOF nodes/tangents (feNdBuildNodes), and forms the Vandermonde matrix
- * T(o,m) = U_o(node_m) . tk[m] of the raw space against the DOF functionals,
+ * dof nodes/tangents (feNdBuildNodes), and forms the Vandermonde matrix
+ * T(o,m) = U_o(node_m) . tk[m] of the raw space against the dof functionals,
  * storing its inverse Ti = T^{-1} for later value/curl evaluation. The caller
  * owns the returned handle and must release it with feNedelecDestroy.
  */
@@ -550,11 +550,7 @@ PetscErrorCode feNedelecDestroy(FeNedelec **fe) {
 }
 
 /**
- * @brief Returns the number of H(curl) DOFs of a handle.
- *
- * @param[in] fe  Element handle (may be NULL).
- *
- * @return The DOF count, or 0 when fe is NULL.
+ * @brief Returns the number of H(curl) dofs of a handle.
  */
 PetscInt feNedelecGetDof(const FeNedelec *fe) {
   return fe ? fe->dof : 0;
@@ -562,10 +558,6 @@ PetscInt feNedelecGetDof(const FeNedelec *fe) {
 
 /**
  * @brief Returns the polynomial order of a handle.
- *
- * @param[in] fe  Element handle (may be NULL).
- *
- * @return The polynomial order, or 0 when fe is NULL.
  */
 PetscInt feNedelecGetOrder(const FeNedelec *fe) {
   return fe ? fe->order : 0;
@@ -629,8 +621,7 @@ PetscErrorCode feNedelecCalcCurlShape(const FeNedelec *fe, PetscReal x, PetscRea
   feNdChebyshevD(p - 1, z, fe->sz, fe->dz);
   feNdChebyshevD(p - 1, 1.0 - x - y - z, fe->sl, fe->dl);
 
-  /* d/d(lambda) carries a -1 from lambda = 1 - x - y - z in the chain rule; the
-   * raw-curl formulas already encode that sign, so dl is the plain T' here. */
+  /* The raw-curl formulas include the -1 of d/d(lambda), lambda = 1 - x - y - z */
   feNdRawCurl(p, x, y, z, fe->sx, fe->sy, fe->sz, fe->sl, fe->dx, fe->dy, fe->dz, fe->dl, fe->Uscr);
 
   for (PetscInt i = 0; i < dof; i++) {
@@ -649,17 +640,17 @@ PetscErrorCode feNedelecCalcCurlShape(const FeNedelec *fe, PetscReal x, PetscRea
 }
 
 /**
- * @brief Returns the defining-functional node and tangent of a DOF.
+ * @brief Returns the defining-functional node and tangent of a dof.
  *
  * This function reports the reference-cell node coordinates and the tangent
- * direction (from feNdTangents, via the DOF's tangent index) of functional m.
- * Either output may be NULL to skip it. The DOF index is bounds-checked.
+ * direction (from feNdTangents, via the dof's tangent index) of functional m.
+ * Either output may be NULL to skip it. The dof index is bounds-checked.
  */
 PetscErrorCode feNedelecGetDofInfo(const FeNedelec *fe, PetscInt m, PetscReal node[3], PetscReal tangent[3]) {
   PetscFunctionBeginUser;
 
   PetscCheck(m >= 0 && m < fe->dof, PETSC_COMM_SELF, PETSC_ERR_ARG_OUTOFRANGE,
-             "fe_nedelec: DOF index %" PetscInt_FMT " out of range [0,%" PetscInt_FMT ")", m, fe->dof);
+             "fe_nedelec: dof index %" PetscInt_FMT " out of range [0,%" PetscInt_FMT ")", m, fe->dof);
 
   if (node) {
     node[0] = fe->nodes[m * 3 + 0];

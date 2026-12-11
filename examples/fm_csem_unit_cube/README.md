@@ -1,8 +1,7 @@
 # Unit cube test dataset
 
 The dataset of test levels 4 and 5 (see the [test suite](../../tests/README.md)):
-a homogeneous unit cube with one electric dipole and three receivers. It is
-small enough to run assembly, solve and interpolation at orders 1 to 3 in CI.
+a homogeneous unit cube with one electric dipole and three receivers.
 
 ## Physical setup
 

@@ -261,8 +261,7 @@ def createDM(numDimensions, cells, coords, dm_view=False):
 
     dim = plex.getDimension()
 
-    # numDof layout: [field0_d0, field0_d1, ..., field0_dN, field1_d0, ..., field1_dN]
-    # cells live at depth = dim in 3D.
+    # numDof: [field0_d0, field0_d1, ..., field0_dN, field1_d0, ..., field1_dN]
     plex.setNumFields(2)
     numComp = [dim, 1]
     numDof = [0] * (2 * (dim + 1))
@@ -272,7 +271,6 @@ def createDM(numDimensions, cells, coords, dm_view=False):
     s.setFieldName(0, "conductivity")
     s.setFieldName(1, "materials_id")
     s.setUp()
-    # setLocalSection: PETSc main removed the deprecated alias `setSection`.
     plex.setLocalSection(s)
 
     return plex
@@ -523,10 +521,7 @@ def writeInversionPayload(filename, observed,
                           error_level=None, fixed_materials=(), errors=None):
     """Append the inverse-only payload to an existing PETGEM bundle.
 
-    Called after writePetgemInputFile, which already wrote the unified
-    /sources group (per-entry frequency) shared by both modes. This adds
-    only the data that has no forward counterpart. Uses h5py to append:
-    /observed/<component> is an HDF5 compound complex128.
+    Called after writePetgemInputFile.
 
     Bundle additions:
         /observed/<component>                 (HDF5 compound complex128, one per component)
@@ -562,8 +557,7 @@ def writeInversionPayload(filename, observed,
                 del f[grp]
 
         obs = f.create_group("/observed")
-        # Compound complex128 ({r,i} float64) - matches what
-        # loadObservedData reads via the raw H5 API.
+        # Compound complex128 ({r,i} float64)
         for name, values in observed.items():
             obs.create_dataset(name, data=np.asarray(values, dtype=np.complex128))
         for name, values in (errors or {}).items():
@@ -728,16 +722,7 @@ def _writeArrayAsVec(viewer, arr, name):
 
 
 def _writeVTKFields(cells, coords, conductivity, materials_id, output_vtk):
-    """Emit a VTU with two cell-data fields (conductivity, materials_id).
-
-    Written with meshio, not with PETSc's VTK viewer:
-      * For a plain section-based DMPlex (no PetscFE/FV discretization)
-        VecView_Plex_Local_VTK writes the whole Vec as a single multi-
-        component array, with no separate materials_id field.
-      * Viewing per-field sub-DMs into a shared VTK viewer trips
-        PetscViewerVTKAddField_VTK's same-DM check
-        ("Refusing to write a field from more than one grid").
-    """
+    """Emit a VTU with two cell-data fields (conductivity, materials_id)."""
     cells_arr = np.asarray(cells)
     coords_arr = np.asarray(coords)
     mesh_out = meshio.Mesh(
@@ -823,13 +808,10 @@ def writePetgemInputFile(plex, conductivity, materials_id,
     # Receivers (top-level dataset).
     _writeArrayAsVec(viewer, receivers_arr.reshape(-1), "receivers")
 
-    # Polynomial order (top-level scalar, 1-element Vec) - postprocess
-    # reads it from here to annotate figures and pick the right responses.
+    # Polynomial order (top-level, 1-element Vec).
     _writeArrayAsVec(viewer, np.array([order], dtype=float), "order")
 
-    # Sources (under /sources group) - unified per-entry layout for both
-    # forward and inverse. Each row of sources8 is one transmitter; the
-    # frequency is stored per entry (forward repeats a single frequency).
+    # Sources (under /sources group), one entry per row of sources8.
     if sources8 is not None:
         s = np.asarray(sources8, dtype=float)
         if s.ndim != 2 or s.shape[1] not in (8, 9, 10):
@@ -854,16 +836,7 @@ def writePetgemInputFile(plex, conductivity, materials_id,
     v_model.destroy()
 
 
-# Solver block emitted per mode; the same keys work for every kernel.
-# "-dm_mat_type is" selects PCBDDC, an AIJ operator a direct MUMPS solve.
-#
-# The template emits the iterative path for fm and im and the direct path for
-# mt; users switch by editing this block or by appending a solver preset with
-# a second -options_file.
-#
-# The blocks differ only in the tolerance: im.csem's adjoint system A_f.nx = nB
-# uses the same operator - and so the same KSP - as its forward solve, and the
-# adjoint solution enters the objective gradient, so it is solved tightly.
+# Solver block per mode: PCBDDC (MATIS operator) or MUMPS (AIJ operator).
 _ITERATIVE_SOLVER_BLOCK = (
     "-dm_mat_type is\n"
     "-ksp_type fgmres\n"
@@ -887,10 +860,8 @@ _SOLVER_BLOCK = {
     "fm.tdcsem": _DIRECT_SOLVER_BLOCK.replace("-pc_type lu", "-pc_type cholesky") + "-mat_mumps_icntl_20 10\n",
 }
 
-# Inversion tuning block (im.csem and im.mt). Every option is -im_*, matching
-# the inverse kernels and the ImParams struct.
-# -im_error_level and -im_fixed_materials are left out: they come from the
-# bundle (/observed @error_level, /im_meta/fixed_materials).
+# Inversion options (im.csem and im.mt). -im_error_level and -im_fixed_materials
+# come from the bundle.
 _IM_TUNING_BLOCK = (
     "-im_max_iter                150\n"
     "-im_lbfgs_memory            2\n"
@@ -951,10 +922,7 @@ def _loadXYZText(path):
     """Load an ``x y z`` table from a text file, tolerant of the delimiter.
 
     Accepts whitespace- or comma-separated columns (or a mix), allows ``#``
-    comments and blank lines.  Returns an ``(N, 3)`` float ndarray.  This is
-    more forgiving than ``np.loadtxt`` (whitespace-only), so receiver files
-    exported from MATLAB/other tools (often comma-separated) load directly
-    without a manual conversion step.
+    comments and blank lines.  Returns an ``(N, 3)`` float ndarray.
     """
     rows = [[float(tok) for tok in toks] for toks in _readTokens(path, commas=True)]
     return np.asarray(rows, dtype=float)
@@ -1201,10 +1169,7 @@ def runPreprocessing(*, mode, order, case_dir,
     if input_background_sigma:
         _require_input_file(input_background_sigma, "Background sigma file")
 
-    # 1. Import mesh (Gmsh .msh or VTK .vtk/.vtu - meshio auto-detects the
-    #    format from the extension/header). PETGEM is tetrahedral-only, so
-    #    select the tetra connectivity block explicitly (a VTK/Gmsh file may
-    #    also carry lower-dimensional triangle/line blocks).
+    # 1. Import mesh (Gmsh .msh or VTK .vtk/.vtu): tetrahedral cell block.
     print("\nReading mesh")
     mesh = meshio.read(input_mesh_filename)
     coords = mesh.points
@@ -1256,9 +1221,6 @@ def runPreprocessing(*, mode, order, case_dir,
     print(f"  Number of receivers     : {receivers_arr.shape[0]}")
 
     # 4. Sources (text → unified (N, 8) [freq x y z current length dip az]).
-    # The same /sources group is written for fm.csem and im.csem; forward repeats a
-    # single frequency across its transmitters, inverse carries one row per
-    # (frequency, dipole). mt has no /sources group, only /mt/freq.
     sources8 = None
     if mode == "fm.mt":
         print("\nReading MT frequency")
@@ -1660,9 +1622,6 @@ def readVectorH5(filename, dataset_name, group=None):
     """
     tmp = PETSc.Vec().create(comm=PETSc.COMM_SELF)
     tmp.setName(dataset_name)
-    # Use the dedicated ViewerHDF5 subclass - only that one exposes
-    # pushGroup / popGroup in petsc4py. The generic Viewer.createHDF5
-    # returns a Viewer whose group methods are missing.
     viewer = PETSc.ViewerHDF5().create(str(filename), mode='r', comm=PETSc.COMM_SELF)
     if group is not None:
         viewer.pushGroup(group)

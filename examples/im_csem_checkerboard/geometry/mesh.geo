@@ -2,22 +2,18 @@
 * mesh.geo  --  INVERSION mesh base (im.csem), synthetic model 2
 *
 * A HOMOGENEOUS earth under air.
-* In inverse modeling the invertible region is a parameter MASK
-* (a logical subset of cells), not a physical body, so it is assigned by
-* re-tagging cells AFTER meshing (see the re-tag step that produces
-* mesh.msh and mesh_true.msh) rather than by embedding volumes that
-* would create artificial mesh interfaces with no conductivity contrast.
+* The invertible region and the anomalies are assigned by re-tagging cells
+* after meshing (scripts/build_meshes.py).
 *
 * This .geo yields only:  tag 1 AIR (z>0), tag 2 BG/earth (z<0).
 * Starting model is a uniform 100 ohm-m halfspace. Refinement is placed
 * (via size fields) at the four-anomaly footprint, the region of interest,
-* the survey center and the transmitter, so the later cell-masks are well
-* resolved. Coordinates: z NEGATIVE DOWN, matching examples/fm_csem_marine - depth is a
+* the survey center and the transmitter.
+* Coordinates: z NEGATIVE DOWN, matching examples/fm_csem_marine - depth is a
 * negative z, z=0 is the air/earth interface. Transmitter at (0,-4000,0).
 *
 * Model 2 differs from examples/im_csem_block in the target: FOUR 200 m cubes in a
-* checkerboard, two conductive and two resistive, so the refined footprint
-* must also resolve the 100 m gaps that separate them.
+* checkerboard, two conductive and two resistive.
 *********************************************************************/
 
 X  = 30000;  ZA =  60000;  ZB = -30000;   // domain (ZA air top, ZB earth bottom)
@@ -26,7 +22,7 @@ AC =   150;  AH =  100;                   // anomaly center offset and half-size
 AZT = -100;  AZB = -300;                  // anomaly footprint: AZT top, AZB bottom (AZB < AZT)
 SY = -4000;
 AX = AC + AH;                             // outer half-width of the four-anomaly footprint (250)
-h_roi = 60;  h_an = 25;  h_near = 40;  h_far = 5000;  // smooth grading for PCBDDC robustness
+h_roi = 60;  h_an = 25;  h_near = 40;  h_far = 5000;  // element sizes (m)
 
 // ---- POINTS: earth top z=0 (1-4), earth bottom z=ZB (5-8), air top z=ZA (9-12)
 Point(1)={-X,-X,0}; Point(2)={X,-X,0}; Point(3)={X,X,0}; Point(4)={-X,X,0};
@@ -60,14 +56,8 @@ Physical Volume("AIR", 1)={2};
 Physical Volume("BG",  2)={1};
 
 // ---- MESH SIZE (refine where the masks will land)
-// Grading is deliberately SMOOTH: wide box transitions and a gentle radial
-// gradient keep the fine->coarse size jump small so the air-earth interface
-// stays topologically simple for PCBDDC coarse-edge construction.
-// Keep the fine boxes on the earth side of z=0 (do NOT refine across z=0):
-// with z negative down that is the z<0 half-space, so ZMin is the deeper bound.
-// Field[2] is ONE box spanning the whole checkerboard, gaps included: the
-// 100 m separations between the four cubes are what the inversion has to
-// resolve, so they get the same h_an as the cubes themselves.
+// The fine boxes stay on the earth side (z < 0); ZMin is the deeper bound.
+// Field[2] is one box over the whole checkerboard, gaps included.
 Field[1]=Box; Field[1].VIn=h_roi; Field[1].VOut=h_far;
 Field[1].XMin=-RX;Field[1].XMax=RX;Field[1].YMin=-RX;Field[1].YMax=RX;Field[1].ZMin=RZ;Field[1].ZMax=0;
 Field[1].Thickness=1500;                                 // transition band

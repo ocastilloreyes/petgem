@@ -22,7 +22,7 @@ static char mtHelp[] = "========================================================
  PETGEM  fm.mt  --  MT forward modeling kernel\n\
 ================================================================\n\
 \n\
- Computes the 3-D magnetotelluric response on a tetrahedral\n\
+ Computes the 3D magnetotelluric response on a tetrahedral\n\
  mesh using high-order (1..6) Nedelec finite elements.\n\
 \n\
 QUICK START\n\

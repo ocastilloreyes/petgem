@@ -1,8 +1,8 @@
 """C harnesses under tests/csrc/, linked against the production sources.
 
-    level 1   test_basis     Nedelec/H1 DOF counts, constant-vector reproduction,
+    level 1   test_basis     Nedelec/H1 dof counts, constant-vector reproduction,
                              H1 partition of unity and gradient sum
-    level 2   test_dofs      per-entity DOF partition, node/tangent validity,
+    level 2   test_dofs      per-entity dof partition, node/tangent validity,
                              edge-first ordering
     level 3   test_elements  Me/Ke symmetry and definiteness, Ke . G = 0,
                              cell Jacobian, Nedelec interpolation

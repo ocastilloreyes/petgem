@@ -1,8 +1,7 @@
 # PETGEM test suite
 
 Verification tests for the kernels **`fm.csem`**, **`fm.mt`**, **`im.csem`**, **`im.mt`** and **`fm.tdcsem`**. The
-production sources are never modified by the suite: the C harnesses link
-against them and the end-to-end tests drive the built binaries.
+C harnesses link against the production sources and the end-to-end tests drive the built binaries.
 
 | Level | What it verifies | Orders | How |
 |------:|------------------|:------:|-----|
@@ -29,9 +28,7 @@ against them and the end-to-end tests drive the built binaries.
 | IM MT | Layered earth, analytic 1D response | 1-2 | `im.mt` predictions vs the 1D impedance (order 2); `-im_gradient_check` on Z and T (2 ranks), Zxy+T (3 ranks) and Zxy+Zyx in VTI; objective gradient check; `-im_huber` gradient check; 1 L-BFGS iteration; `/hessian_diagonal` (64 probes) vs central differences at two cells; `-im_jacobian` checks on Z (2 solves per site), Z+T (3, 3 ranks) and VTI, J of 1 and 3 ranks, memory limit; `-im_posterior_check` (randomized vs dense eigendecomposition) on Z at the default and full rank and in VTI, posterior of 1 and 3 ranks, input errors stop before the solves |
 | Secondary | Secondary-field formulation | 1 | `fm.csem` and `im.csem` on `examples/im_csem_block`, model and layered backgrounds against the total field; Jacobian check with the model background, sensitivity equal to the total field |
 
-Levels 1-3 cover every order cheaply. Levels 4-5 stop at order 3 because
-orders 1, 2 and 3 already exercise every dof class (edge, face, interior);
-higher orders only add more dofs of the same classes.
+Orders 1, 2 and 3 exercise every dof class (edge, face, interior).
 
 ## Layout
 
@@ -118,8 +115,7 @@ The level 4-5 dataset lives in `examples/fm_csem_unit_cube`; its bundle is built
   Zxy+T on 3 ranks is below `1e-6` at `eps = 1e-4` and falls at least 50
   times from `1e-2` to `1e-3`; one L-BFGS iteration lowers the RMS.
 
-Levels 5 and 6 use a direct LU solve (MUMPS), so they do not depend on the
-convergence of the iterative solver.
+Levels 5 and 6 use a direct LU solve (MUMPS).
 
 ## Running
 
@@ -154,7 +150,7 @@ Tests whose toolchain, binary or bundle is missing are skipped.
 
 ## Regenerating the goldens
 
-Only after an intentional change of the forward result, from a trusted build:
+After a change of the forward result:
 
 ```bash
 bash examples/fm_csem_unit_cube/scripts/regen_golden.sh  # levels 4-5

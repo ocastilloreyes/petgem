@@ -120,7 +120,7 @@ Every kernel prints the same report on rank 0: one section per stage, one
      - Kernel, PETGEM and PETSc versions, MPI ranks, start time
    * - ``Mesh``, ``FEM space``
      - Input file, number of vertices, edges, faces and cells; basis order,
-       DOFs per edge / face / cell interior and per cell, global DOFs,
+       dofs per edge / face / cell interior and per cell, global dofs,
        boundary condition
    * - ``CSEM sources``
      - Frequency (``fm.csem``) or entries and frequencies (``im.csem``),

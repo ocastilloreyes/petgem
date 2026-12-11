@@ -214,7 +214,7 @@ static void check_cell(PetscInt order, const PetscReal coords[12], const char *t
   const PetscInt nH1 = (order + 1) * (order + 2) * (order + 3) / 6;
 
   /* computeElementalMatrices / buildDiscreteGradientMatrix read only fem.order
-   * (dof counts are derived internally); the rest is zeroed for cleanliness. */
+   * (dof counts are derived internally). */
   FemSpace fem;
   PetscCallAbort(PETSC_COMM_SELF, PetscMemzero(&fem, sizeof(fem)));
   fem.order = order;

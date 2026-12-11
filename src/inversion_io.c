@@ -398,27 +398,13 @@ void imDataComponentFields(ImDataComponent comp, ReceiverField *numerator, Recei
 /**
  * @brief Reads inversion parameters from the PETSc options database.
  *
- * This function initializes inversion-control parameters and applies
- * optional CLI overrides for optimization, regularization, diagnostics,
- * and debugging behavior.
- *
- * The FEM basis order (-order) is optional. The value of the bundled
- * HDF5 input is propagated into the inversion parameters after
- * loadModelInputs. A CLI-provided -order
- * overrides the bundled value. A value of 0 means "not overridden".
- *
- * The routine also initializes defaults for L-BFGS settings, Tikhonov
- * regularization, RMS stopping criteria, snapshot generation, and
- * optional smoothing controls.
- *
- * Transmiter/frequency metadata is not loaded here; it is populated later
- * from the unified input bundle.
+ * Sets the defaults and applies the -im_* options and the common PETGEM
+ * parameters. The frequencies and sources are set by setupInversionSources.
  */
 PetscErrorCode readImParams(ImParams *imParams) {
   PetscFunctionBeginUser;
 
-  /* Inversion control defaults (read into the struct so the option block
-   * below can honor them when the corresponding -im_* flag is absent). */
+  /* Inversion control defaults */
   imParams->maxIter               = 80;
   imParams->lbfgsMemory           = 5;
   imParams->lambda                = 0.1;
@@ -500,7 +486,7 @@ PetscErrorCode readImParams(ImParams *imParams) {
   PetscCall(PetscOptionsInt("-im_snapshot_interval", "Write VTU snapshot every N accepted L-BFGS steps, plus the last one (0 = disabled)",
                             "im.csem", imParams->snapshotInterval, &imParams->snapshotInterval, NULL));
   {
-    /* Observed-data abstraction: source schema + file. */
+    /* Observed-data mode and file */
     const char *obsModes[] = {"external", "fm_native"};
     PetscInt    obsModeIdx = (PetscInt)imParams->observedMode;
     PetscCall(
@@ -564,8 +550,7 @@ PetscErrorCode readImParams(ImParams *imParams) {
   }
   PetscOptionsEnd();
 
-  /* A -help run has now printed the inversion option group; skip validation and the parameter summary. The caller
-   * (runCsemInverse) exits right after parsing. */
+  /* -help: skip the validation and the parameter summary */
   {
     PetscBool helpRequested = PETSC_FALSE;
     PetscCall(PetscOptionsHasHelp(NULL, &helpRequested));
@@ -607,11 +592,10 @@ PetscErrorCode readImParams(ImParams *imParams) {
   PetscCheck(imParams->precondProbes == 0 || imParams->lambda > 0.0, PETSC_COMM_WORLD, PETSC_ERR_ARG_INCOMP,
              "-im_precond_probes needs -im_lambda > 0");
 
-  /* fm-native observed data lives in a forward responses file, not the bundle, so a path is mandatory in that mode. */
   PetscCheck(imParams->observedMode != OBS_FM_NATIVE || imParams->observedFile[0] != '\0', PETSC_COMM_WORLD, PETSC_ERR_ARG_NULL,
              "-im_observed_mode fm_native requires -im_observed_file (path to the fm.csem responses HDF5).");
 
-  /* numFreqs/imSources are populated later by setupInversionSources (from the unified bundle's /sources group). */
+  /* Set by setupInversionSources */
   imParams->numFreqs  = 0;
   imParams->imSources = NULL;
 
@@ -620,11 +604,6 @@ PetscErrorCode readImParams(ImParams *imParams) {
 
 /**
  * @brief Loads inversion metadata overrides from the HDF5 bundle.
- *
- * This function reads optional inversion-related metadata from the
- * unified PETGEM input file and applies it to the inversion parameter
- * structure. It complements readImParams() by filling values
- * that are defined at the case level rather than the CLI.
  *
  * The following fields may be updated from the bundle:
  *   - error_level attribute of /observed → imParams->errorLevel
@@ -646,10 +625,6 @@ PetscErrorCode loadInversionMetaFromBundle(const char *bundleFile, ImParams *imP
   const char *errLevelOrigin  = imParams->errorLevelFromCli ? "CLI" : "default";
   const char *fixedMatsOrigin = imParams->fixedMaterialsFromCli ? "CLI" : "default";
 
-  /* Open the bundle through the PETSc viewer. PetscViewerHDF5HasAttribute /
-   * HasObject internally silence the underlying H5E error stack while probing
-   * for optional entries, so missing entries return cleanly via the `has`
-   * flag without any manual H5Eset_auto2 handling. */
   PetscViewer viewer;
   PetscCall(PetscViewerHDF5Open(comm, bundleFile, FILE_MODE_READ, &viewer));
 
@@ -663,11 +638,7 @@ PetscErrorCode loadInversionMetaFromBundle(const char *bundleFile, ImParams *imP
     }
   }
 
-  /* /im_meta/fixed_materials (optional, int32 array written by the Python
-   * preprocess). Presence is probed with PetscViewerHDF5HasDataset; the read
-   * itself stays on the raw H5D path because the dataset is stored as int32
-   * while PetscInt may be 64-bit under --with-64-bit-indices, requiring an
-   * explicit per-element widen. */
+  /* /im_meta/fixed_materials (optional, int32): read with the H5D API and converted to PetscInt */
   if (!imParams->fixedMaterialsFromCli) {
     PetscBool hasObj = PETSC_FALSE;
     PetscCall(PetscViewerHDF5HasDataset(viewer, "/im_meta/fixed_materials", &hasObj));
@@ -1069,11 +1040,6 @@ static PetscErrorCode writePredictedData(PetscViewer viewer, MPI_Comm comm, cons
 /**
  * @brief Writes final inversion results to an HDF5 file.
  *
- * This function exports the inverted conductivity model and the
- * log-perturbation field to an HDF5 file, along with metadata
- * describing the inversion run (convergence, regularization,
- * and configuration parameters).
- *
  * The output file is:
  *   {output_dir}/{output_filename}.h5
  *
@@ -1082,15 +1048,12 @@ static PetscErrorCode writePredictedData(PetscViewer viewer, MPI_Comm comm, cons
  *   - log_perturbation  : inverted model parameter vector (2 values per cell with -im_anisotropy vti)
  *   - hessian_diagonal  : Gauss-Newton diagonal of the L-BFGS preconditioner (with -im_precond_probes)
  *   - rms_history       : RMS misfit per objective-gradient evaluation (optional)
- *   - grad_norm_history : ||g|| per accepted L-BFGS iteration, initial model first
+ *   - grad_norm_history : ||g|| per accepted L-BFGS iteration, starting model first
  *   - predicted_<comp>  : each fitted component of the recovered model, numFreqs x numReceivers
  *
- * Additional attributes store provenance and inversion metadata, including
- * PETGEM version, the stopping reason, and BOTH iteration counters: attribute
- * num_iterations is the accepted-L-BFGS-step count, num_objgrad_evaluations is
- * the number of objective-gradient evaluations, which is what rms_history is
- * indexed by. They differ by the rejected line-search trials, so consumers must
- * not use one where the other is meant.
+ * The root attributes store the provenance, the inversion parameters, the
+ * stopping reason, num_iterations (accepted L-BFGS steps) and
+ * num_objgrad_evaluations (length of rms_history).
  */
 PetscErrorCode writeInversionResults(const ImParams *imParams, const InversionProblem *problem, DM dmConductivity, Vec conductivity, Vec X,
                                      IS cellIndex, const PetscReal *allRms, PetscInt numIters, PetscInt numEvals, const char *reasonStr,
@@ -1100,8 +1063,7 @@ PetscErrorCode writeInversionResults(const ImParams *imParams, const InversionPr
 
   MPI_Comm comm = PetscObjectComm((PetscObject)dmConductivity);
 
-  /* Output path: composed by the shared builder from the parameters already
-   * parsed by readPetgemParams. */
+  /* Output path */
   char outFile[PETSC_MAX_PATH_LEN];
   PetscCall(buildOutputPath(&imParams->common, ".h5", outFile, sizeof(outFile)));
 
@@ -1356,14 +1318,8 @@ PetscErrorCode writeJacobianResults(const InversionContext *c, const ImJacobian 
 /**
  * @brief Writes a parallel VTU snapshot of the inversion state.
  *
- * This function exports the current inversion iterate as a ParaView
- * compatible parallel VTK dataset (.pvtu + per-rank .vtu pieces).
- * It is typically called every accepted L-BFGS step when snapshotting
- * is enabled.
- *
- * Each MPI rank writes only its locally owned cells (no global gather).
- * Cell data is written in exploded tetrahedral form to avoid global
- * point renumbering.
+ * Writes a .pvtu master file and one .vtu piece per rank with its owned cells,
+ * in exploded tetrahedral form.
  *
  * The snapshot carries cell-centered scalar fields:
  *   - rho            : 1 / sigma_x (conductivity-derived resistivity, Ohm.m)
@@ -1372,9 +1328,6 @@ PetscErrorCode writeJacobianResults(const InversionContext *c, const ImJacobian 
  * Output structure, inside a snapshot directory under {output_dir}:
  *   - snapshots/iterNNNN.pvtu       (master, rank 0)
  *   - snapshots/iterNNNN_rRRRR.vtu  (one per rank)
- *
- * The .pvtu file aggregates all per-rank pieces into a single dataset
- * for visualization in ParaView, referencing them relatively.
  */
 PetscErrorCode writeInversionSnapshotVtu(const InversionContext *ctx, PetscInt acceptedIter) {
   PetscFunctionBeginUser;

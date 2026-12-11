@@ -119,9 +119,7 @@ second options file:
 ../../build/im.csem -options_file configs/params_im.txt -options_file configs/solver_mumps.txt
 ```
 
-`configs/params_im.txt` sets `-ksp_rtol 1.0e-10` because the adjoint solution
-enters the gradient. If you loosen it, compare the gradient norm with a MUMPS
-run first.
+`configs/params_im.txt` sets `-ksp_rtol 1.0e-10`.
 
 Clear `outputs/snapshots/` before a new inversion. A run on fewer ranks leaves
 the extra pieces of the previous run, and `analyze_inversion.py` would read
@@ -165,10 +163,6 @@ steps and 9 rejected line-search trials. `/rms_history` in `responses_im_p2.h5` 
 one entry per evaluation, so it is not monotone. The file stores both counts
 (`num_iterations`, `num_objgrad_evaluations`).
 
-The conductor is shallow and smaller than the truth. Source and receivers lie
-on the surface 4 km apart, so the airwave dominates the data and `|Ex|` is
-almost flat above 10 Hz, which limits the depth resolution.
-
 ### Convergence record
 
 `reference/lbfgs_log.txt` has one row per accepted step (evaluations, RMS,
@@ -198,7 +192,6 @@ match `iterations` and `objgrad_evaluations` in `reference_metrics.json`.
 - **Noise.** `make_observations.sh` fixes the seed (20260720) and stores it in
   `observed.h5`, so the same responses always give the same observations.
 - **Reproducibility.** The forward responses carry the iterative solver
-  tolerance, so a repeated run matches the reference within its tolerances,
-  not bit for bit.
+  tolerance.
 - **Regularization.** λ = 0.1. Only `INVERT` is updated; air and background
   are fixed by the 4th column of `sigmas_im.txt`.

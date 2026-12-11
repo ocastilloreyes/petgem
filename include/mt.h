@@ -6,7 +6,7 @@
  * Description:
  * Magnetotelluric (MT) layer: run settings, classification of the box faces
  * Gamma_1..Gamma_6, the 1D conductivity profile of the lateral faces, the
- * 1D boundary field H(z), (ρH')' + iωμH = 0, the boundary right-hand side,
+ * 1D boundary field H(z), (rho H')' + i omega mu H = 0, the boundary right-hand side,
  * Eq. (10) of Castillo-Reyes et al. (2022), and the responses at the receivers
  * (impedance, apparent resistivity, phase and tipper, Appendix A).
  */
@@ -128,7 +128,7 @@ PetscErrorCode buildMt1DProfile(const DM dm, const Vec conductivity, IS faces, c
 /**
  * @brief Solves the 1D boundary problem for H(z).
  *
- * (ρH')' + iωμH = 0, ρ = 1/σ, by linear finite elements with H(z_max) = 1
+ * (rho H')' + i omega mu H = 0, rho = 1/sigma, by linear finite elements with H(z_max) = 1
  * and H(z_min) = 0; nodes at every interface and element size h/refine1D in
  * each layer. Solved redundantly on every rank.
  *
@@ -156,7 +156,7 @@ PetscErrorCode evalMt1DField(const Mt1DField *field, const PetscReal z, PetscSca
 /**
  * @brief Assembles the MT right-hand side, Eq. (10), for both polarizations.
  *
- *   b_j = -iωμ ∮_Γ N_j · (n × Ĥ) dΓ
+ *   b_j = -i omega mu ∮_Γ N_j · (n × Ĥ) dΓ
  *
  * with Ĥ = (0, H(z), 0) in column 0 (x-polarization) and Ĥ = (H(z), 0, 0) in
  * column 1 (y-polarization). Gamma_6 is skipped (H(z_min) = 0). Requires a
@@ -193,9 +193,9 @@ PetscErrorCode logMtSetup(MPI_Comm comm, const MtParams *mtParams, IS faces, con
 /**
  * @brief Computes the MT responses at the receivers and writes them to HDF5.
  *
- * E = Q_E x and H = Q_H x / (iωμ) for each polarization (columns of X). Per
+ * E = Q_E x and H = Q_H x / (i omega mu) for each polarization (columns of X). Per
  * receiver, Z = [E1 E2][H1 H2]^-1 and T = [Hz1 Hz2][H1 H2]^-1 (Eq. A.3),
- * rho_ij = |Z_ij|^2 / (ωμ) (Eq. A.4) and phi_ij = atan2(Im Z_ij, Re Z_ij) in
+ * rho_ij = |Z_ij|^2 / (omega mu) (Eq. A.4) and phi_ij = atan2(Im Z_ij, Re Z_ij) in
  * degrees (Eq. A.5). Output file `{output_dir}/{output_filename}.h5`:
  *
  *   /                          provenance attrs, frequency, num_receivers

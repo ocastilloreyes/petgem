@@ -4,13 +4,13 @@
  * Date: 2026-07-03
  *
  * Description:
- * LEVEL 2 - DOF ordering / enumeration tests. Verifies the Nedelec local DOF
+ * LEVEL 2 - dof ordering / enumeration tests. Verifies the Nedelec local dof
  * layout produced by fe_nedelec.c for a given order (argv[1]):
- *   - per-entity DOF partition (edges / faces / interior) matches the closed
- *     forms, classified geometrically from each DOF node's barycentric zeros;
+ *   - per-entity dof partition (edges / faces / interior) matches the closed
+ *     forms, classified geometrically from each dof node's barycentric zeros;
  *   - defining nodes lie inside the reference tetrahedron and tangent indices
  *     are valid (0..5), catching enumeration regressions across all orders;
- *   - the H1 companion space exposes the matching P_order DOF count.
+ *   - the H1 companion space exposes the matching P_order dof count.
  *
  * Usage: test_dofs <order>   (order in 1..6).  Exit 0 iff all checks pass.
  */
@@ -40,15 +40,15 @@ int main(int argc, char **argv) {
   PetscCall(feNedelecCreate(order, &fe));
   const PetscInt dof = feNedelecGetDof(fe);
 
-  /* Expected per-entity DOF counts (MFEM-style Nedelec on a tetrahedron). */
+  /* Expected per-entity dof counts (MFEM-style Nedelec on a tetrahedron). */
   const PetscInt expEdge = 6 * order;
   const PetscInt expFace = 4 * order * (order - 1);
   const PetscInt expInt  = dof - expEdge - expFace; /* interior remainder */
   PT_CHECK(expInt >= 0, "order=%d: negative interior dof count %d", (int)order, (int)expInt);
 
-  /* Classify every DOF node by how many barycentric coordinates vanish:
+  /* Classify every dof node by how many barycentric coordinates vanish:
    *   2 zeros -> edge, 1 zero -> face, 0 zeros -> interior (vertices carry no
-   *   H(curl) DOFs). This is exactly the enumeration the assembly relies on. */
+   *   H(curl) dofs). This is exactly the enumeration the assembly relies on. */
   PetscInt nEdge = 0, nFace = 0, nInt = 0, nBad = 0, nBadTangent = 0, nBadNode = 0;
   for (PetscInt i = 0; i < dof; i++) {
     PetscReal node[3], tang[3];
@@ -65,7 +65,7 @@ int main(int argc, char **argv) {
     else if (zeros == 0)
       nInt++;
     else
-      nBad++; /* 3 zeros == a vertex: never a Nedelec DOF */
+      nBad++; /* 3 zeros == a vertex: never a Nedelec dof */
 
     /* Node must sit inside/on the closed reference tetrahedron. */
     int inside = 1;
@@ -78,15 +78,15 @@ int main(int argc, char **argv) {
     if (tn < 0.5 || tn > 2.5) nBadTangent++;
   }
 
-  PT_CHECK(nEdge == expEdge, "edge DOF count order=%d got=%d expected=%d", (int)order, (int)nEdge, (int)expEdge);
-  PT_CHECK(nFace == expFace, "face DOF count order=%d got=%d expected=%d", (int)order, (int)nFace, (int)expFace);
-  PT_CHECK(nInt == expInt, "interior DOF count order=%d got=%d expected=%d", (int)order, (int)nInt, (int)expInt);
-  PT_CHECK(nBad == 0, "order=%d: %d DOF nodes at vertices (invalid)", (int)order, (int)nBad);
-  PT_CHECK(nBadNode == 0, "order=%d: %d DOF nodes outside reference tet", (int)order, (int)nBadNode);
-  PT_CHECK(nBadTangent == 0, "order=%d: %d DOFs with invalid tangent", (int)order, (int)nBadTangent);
+  PT_CHECK(nEdge == expEdge, "edge dof count order=%d got=%d expected=%d", (int)order, (int)nEdge, (int)expEdge);
+  PT_CHECK(nFace == expFace, "face dof count order=%d got=%d expected=%d", (int)order, (int)nFace, (int)expFace);
+  PT_CHECK(nInt == expInt, "interior dof count order=%d got=%d expected=%d", (int)order, (int)nInt, (int)expInt);
+  PT_CHECK(nBad == 0, "order=%d: %d dof nodes at vertices (invalid)", (int)order, (int)nBad);
+  PT_CHECK(nBadNode == 0, "order=%d: %d dof nodes outside reference tet", (int)order, (int)nBadNode);
+  PT_CHECK(nBadTangent == 0, "order=%d: %d dofs with invalid tangent", (int)order, (int)nBadTangent);
 
-  /* Edge DOFs come first in the native ordering (edge e -> slots [e*order, ...)),
-   * so the first 6*order DOFs must all be edge DOFs. */
+  /* Edge dofs come first in the native ordering (edge e -> slots [e*order, ...)),
+   * so the first 6*order dofs must all be edge dofs. */
   int firstBlockEdge = 1;
   for (PetscInt i = 0; i < expEdge && i < dof; i++) {
     PetscReal node[3], tang[3];
@@ -97,11 +97,11 @@ int main(int argc, char **argv) {
       if (fabs(lam[j]) < 1e-12) zeros++;
     if (zeros != 2) firstBlockEdge = 0;
   }
-  PT_CHECK(firstBlockEdge, "order=%d: first %d DOFs are not all edge DOFs", (int)order, (int)expEdge);
+  PT_CHECK(firstBlockEdge, "order=%d: first %d dofs are not all edge dofs", (int)order, (int)expEdge);
 
   PetscCall(feNedelecDestroy(&fe));
 
-  /* H1 companion space: matched P_order DOF count (De Rham pair column space). */
+  /* H1 companion space: matched P_order dof count (De Rham pair column space). */
   PT_CHECK(feNodalSupports(order), "feNodalSupports(%d) is false", (int)order);
   const PetscInt nH1 = (order + 1) * (order + 2) * (order + 3) / 6;
   PT_CHECK(nH1 >= 4, "order=%d: H1 dof count %d < 4 vertices", (int)order, (int)nH1);

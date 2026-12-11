@@ -3,9 +3,6 @@
 # after the case config, e.g.:
 #   ../../build/im.csem -options_file configs/params_im.txt    -options_file configs/solver_mumps.txt
 #   ../../build/fm.csem -input_filename outputs/input_fm_f1.h5 -options_file configs/solver_mumps.txt
-#
-# -dm_mat_type is set explicitly: MUMPS factorizes an AIJ operator and cannot
-# factorize the MATIS operator the PCBDDC path needs.
 -dm_mat_type                 aij
 -ksp_type                    preonly
 -pc_type                     lu

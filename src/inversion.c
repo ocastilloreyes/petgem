@@ -429,7 +429,7 @@ static PetscErrorCode adjointFrequency(InversionContext *c, PetscInt k) {
   }
   PetscCall(solveRhsBlock(c, c->ksp, c->NB, c->NX));
 
-  /* Constrained DOFs: 0 for x and nx, the provider's primary field for x + E_p,h */
+  /* Constrained dofs: 0 for x and nx, the provider's primary field for x + E_p,h */
   for (PetscInt col = 0; col < c->numColumns; col++) {
     Vec x, nx;
 
@@ -866,7 +866,7 @@ static PetscErrorCode inversionObjGrad(void *ctx, Vec X, PetscReal *F, Vec G, Pe
  * previous row.
  *
  * @param[in] ctx        InversionContext.
- * @param[in] iter       Iteration (0 = initial model).
+ * @param[in] iter       Iteration (0 = starting model).
  * @param[in] gnorm      ||g||.
  * @param[in] gradRatio  ||g|| / max(1, ||X||).
  * @param[in] step       Accepted step length (unused on row 0).

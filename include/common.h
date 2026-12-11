@@ -59,8 +59,8 @@ PetscErrorCode printTimers(const char *const labels[], const PetscLogDouble time
  * @brief Formats an integer with space-grouped thousands for readable logs.
  *
  * Renders `value` with a space every three digits (e.g. 3738963 -> "3 738 963")
- * for use as a `%s` argument in log output. Presentation only; values below
- * 1000 are rendered unchanged. Uses rotating static buffers (not thread-safe).
+ * for use as a `%s` argument in log output. Uses rotating static buffers (not
+ * thread-safe).
  *
  * @param[in] value  Integer to format.
  *
@@ -71,16 +71,9 @@ const char *formatGroupedInt(PetscInt value);
 /**
  * @brief Formats a real for logs, keeping it visibly a real.
  *
- * Renders `value` with %g-like significant-digit behavior, then guarantees the
- * result still reads as floating point: a whole value gains a ".0" (1 -> "1.0",
- * -4000 -> "-4000.0"), while values that
- * already carry a fractional part or an exponent are left as they are ("2.1",
- * "0.01", "1e-08").
+ * Renders `value` with "%.6g" and appends ".0" to a whole value (1 -> "1.0").
  *
- * Use this for physical quantities - frequencies, coordinates, tolerances - and
- * formatGroupedInt() for cardinalities such as cell or receiver counts.
- *
- * Uses rotating static buffers (not thread-safe), matching formatGroupedInt().
+ * Uses rotating static buffers (not thread-safe).
  *
  * @param[in] value  Real to format.
  *

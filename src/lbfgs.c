@@ -4,8 +4,8 @@
  * Date: 2026-05-20
  *
  * Description:
- * Limited-Memory BFGS optimizer (Nocedal 1980) used by the CSEM
- * inverse kernel. References: Nocedal & Wright, "Numerical Optimization", Ch. 7.
+ * Limited-Memory BFGS optimizer (Nocedal 1980) used by the inverse
+ * kernels. References: Nocedal & Wright, "Numerical Optimization", Ch. 7.
  */
 
 /* PETSc libraries */

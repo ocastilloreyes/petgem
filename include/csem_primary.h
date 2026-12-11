@@ -137,10 +137,10 @@ PetscErrorCode createCsemPrimary(const CsemBackground *background, const DM dm, 
  * @brief Computes the primary field E_p,h of every transmitter of the source sets.
  *
  * The primary field of a transmitter is the sum of the fields of its records.
- * Layered: Nédélec interpolation (interpolateNedelecCell) of the analytic
+ * Layered: Nedelec interpolation (interpolateNedelecCell) of the analytic
  * field (electric dipoles: createLayeredDipole; wires: evaluateLayeredWire)
- * on the cells with sigma != sigma_b and on extraCells, boundary DOFs
- * included; a DOF shared by several of these cells takes the mean of their
+ * on the cells with sigma != sigma_b and on extraCells, boundary dofs
+ * included; a dof shared by several of these cells takes the mean of their
  * values, so E_p,h does not depend on the partition. Model: finite-element solve with the background conductivity
  * (assembleMaxwellOperator, assembleCsemRhs, solveMaxwellSystem), one per set.
  * Layered sources may lie outside the mesh; the computation fails if a record
@@ -162,8 +162,8 @@ PetscErrorCode computeCsemPrimary(PetscInt numSets, const CsemSourceSet sets[], 
 /**
  * @brief Assembles the secondary right-hand sides of every source set.
  *
- * Column k of B[s]: b_k = iωμ_s Σ_e M_e(σ_e - σ_b,e) E_p,h|_e over the cells of
- * primary->cells, with the rows of constrained DOFs removed.
+ * Column k of B[s]: b_k = i omega mu_s Σ_e M_e(σ_e - σ_b,e) E_p,h|_e over the cells of
+ * primary->cells, with the rows of constrained dofs removed.
  *
  * @param[in]     primary       Primary field (computeCsemPrimary).
  * @param[in]     dm            DMPlex mesh carrying the H(curl) section.
@@ -181,7 +181,7 @@ PetscErrorCode assembleCsemSecondaryRhs(const CsemPrimary *primary, const DM dm,
  *
  * Layered: analytic E_p and H_p, summed over the records of the transmitter, at the receivers of the local rows; a
  * receiver on an interface takes the layer of the cell that interpolates it
- * (Q->cellCentroids). Model: Q E_p,h, with H = Q_H E_p,h / (iωμ).
+ * (Q->cellCentroids). Model: Q E_p,h, with H = Q_H E_p,h / (i omega mu).
  *
  * @param[in]     primary    Primary field (computeCsemPrimary).
  * @param[in]     set        Source set.

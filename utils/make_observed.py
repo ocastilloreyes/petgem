@@ -6,9 +6,7 @@ Assembles a set of monochromatic fm.csem forward responses into a single
 multi-frequency dataset and adds Gaussian measurement noise, producing the
 observed-data HDF5 that the inverse kernel (im.csem) consumes.
 
-This tool is problem-independent: the model, mesh, survey and frequency list
-are supplied on the command line, so it can build the observed data for any
-CSEM inversion example. See examples/im_csem_block for a complete benchmark.
+See examples/im_csem_block for a complete benchmark.
 
 COMPONENTS
     -components selects the data written (default Ex): any of Ex Ey Ez Hx Hy
@@ -20,14 +18,12 @@ NOISE MODEL
 
         noise ~ N(0, error_level * |d_true|)
 
-    This matches how im.csem weights the misfit
-    (W = 1 / (|d_obs| * error_level)), so the RMS of the true model against
-    the noisy data is ~1.0 - i.e. "fit to the noise level".
+    im.csem weights the misfit by W = 1 / (|d_obs| * error_level), so the RMS
+    of the true model against the noisy data is ~1.0.
 
 REPRODUCIBILITY
     The RNG seed is fixed via -seed and recorded in the output file as the
-    /@noise_seed attribute, so the dataset is reproducible bit-for-bit
-    (numpy PCG64 is stable across platforms).
+    /@noise_seed attribute (numpy PCG64).
 
 Usage:
     python3 utils/make_observed.py \\

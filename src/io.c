@@ -24,10 +24,10 @@
 #include "version.h"
 
 /**
- * @brief Clones @p dm with a plain section of @p numDof DOFs per cell.
+ * @brief Clones @p dm with a plain section of @p numDof dofs per cell.
  *
  * @param[in]  dm      DMPlex mesh.
- * @param[in]  numDof  DOFs per cell.
+ * @param[in]  numDof  Number of dofs per cell.
  * @param[out] cellDm  Cloned DM carrying the per-cell section.
  *
  * @return PetscErrorCode PETSC_SUCCESS on success,
@@ -148,7 +148,7 @@ static PetscErrorCode loadMeshAndModel(const char *inputFile, DM *odm, Vec *cond
   PetscCall(DMViewFromOptions(dm, NULL, "-load_dm_view"));
 
   /* 2-field section: field 0 = conductivity (3 dofs/cell), field 1 = materialsId (1 dof/cell).
-   * DMSetNumFields is not called (it fails without a discretization object); the layout comes from the loaded section. */
+   * The layout comes from the loaded section. */
   PetscCall(DMPlexSectionLoad(dm, viewer, NULL, sfXc, &sfG, NULL));
 
   /* Combined global vector - 4 dofs/cell [sigma_x sigma_y sigma_z mat_id] */
@@ -208,7 +208,7 @@ static PetscErrorCode loadMeshAndModel(const char *inputFile, DM *odm, Vec *cond
   PetscCall(DMDestroy(&subDmSigma));
   PetscCall(DMDestroy(&subDmMat));
 
-  /* Cloned DM is the public-facing handle; setupNedelecGrid installs the H(curl) section on it without disturbing the original */
+  /* Clone returned to the caller; setupNedelecGrid installs the H(curl) section on it */
   PetscCall(DMClone(dm, odm));
   PetscCall(DMDestroy(&dm));
   PetscCall(PetscObjectCompose((PetscObject)*odm, PETGEM_CELL_INDEX, (PetscObject)cellIndex));
@@ -246,7 +246,7 @@ static PetscErrorCode loadOrderAndReceivers(PetgemParams *params, Vec *receivers
   PetscViewer viewer;
   PetscCall(PetscViewerHDF5Open(PETSC_COMM_SELF, params->inputFile, FILE_MODE_READ, &viewer));
 
-  /* /order - single-element Vec. Read from the bundle unless -order was set on the command line (params->order non-zero at entry). */
+  /* /order - single-element Vec. Read from the bundle unless -order was set on the command line (params->order nonzero at entry). */
   if (params->order <= 0) {
     Vec                orderV;
     const PetscScalar *nArr;
@@ -269,13 +269,7 @@ static PetscErrorCode loadOrderAndReceivers(PetgemParams *params, Vec *receivers
 /**
  * @brief Loads a PETSc Vec from an HDF5 viewer on PETSC_COMM_SELF.
  *
- * This helper reads a named dataset from the current HDF5 group
- * and creates a sequential Vec containing its values. It is intended
- * for small datasets (e.g., scalars or per-process data) that are
- * loaded locally rather than in parallel.
- *
- * The Vec is assigned the same name as the HDF5 dataset for
- * debugging and traceability.
+ * Creates a sequential Vec named after the dataset.
  */
 PetscErrorCode loadSerialVec(PetscViewer viewer, const char *name, Vec *out) {
   PetscFunctionBeginUser;
@@ -299,8 +293,6 @@ PetscErrorCode joinPath(const char *dir, const char *name, char *out, size_t out
 
 /**
  * @brief Builds the canonical output path `{output_dir}/{output_filename}{suffix}`.
- *
- * See io.h. Every kernel names its output product through this function.
  */
 PetscErrorCode buildOutputPath(const PetgemParams *params, const char *suffix, char *out, size_t outSize) {
   PetscFunctionBeginUser;
@@ -315,10 +307,6 @@ PetscErrorCode buildOutputPath(const PetgemParams *params, const char *suffix, c
 
 /**
  * @brief Writes the common root provenance attributes of an output file.
- *
- * See io.h. Both kernels call this so every PETGEM product carries the same
- * traceability block under identical attribute names; each kernel then adds
- * only its product-specific attributes.
  */
 PetscErrorCode writeRunProvenance(PetscViewer viewer, const PetgemParams *params, const char *simulationType) {
   PetscFunctionBeginUser;
@@ -332,8 +320,7 @@ PetscErrorCode writeRunProvenance(PetscViewer viewer, const PetgemParams *params
   snprintf(version, sizeof(version), "%d.%d.%d", VERSION_MAJOR, VERSION_MINOR, VERSION_PATCH);
   PetscCall(PetscGetDate(date, sizeof(date)));
 
-  /* Record the solver configuration the run actually used, as resolved from
-   * the options database (params file + command line). */
+  /* Solver options of the run */
   PetscCall(PetscOptionsGetString(NULL, NULL, "-ksp_type", kspType, sizeof(kspType), &flg));
   if (!flg) PetscCall(PetscStrncpy(kspType, "default", sizeof(kspType)));
   PetscCall(PetscOptionsGetString(NULL, NULL, "-pc_type", pcType, sizeof(pcType), &flg));
@@ -358,14 +345,7 @@ PetscErrorCode writeRunProvenance(PetscViewer viewer, const PetgemParams *params
 /**
  * @brief Reads and validates the common PETGEM CLI parameters from PETSc options.
  *
- * This function extracts required runtime parameters from the PETSc
- * options database, including input/output paths and the finite-element
- * basis order. All parameters are mandatory except -order, which can
- * optionally override the value stored in the input bundle.
- *
- * The -order option is mainly intended for debugging runs. If not
- * provided, params->order is set to 0, meaning the value will be
- * taken from the input bundle by loadModelInputs.
+ * All parameters are required except -order; params->order is 0 without it.
  */
 PetscErrorCode readPetgemParams(PetgemParams *params) {
 
@@ -381,16 +361,10 @@ PetscErrorCode readPetgemParams(PetgemParams *params) {
   PetscBool helpRequested                      = PETSC_FALSE;
   PetscInt  order                              = 0;
 
-  /* With -help / -help intro, the option blocks below are registered and the mandatory-argument checks are skipped. The caller exits after parsing in
-   * that case. */
+  /* -help: register the options and skip the checks */
   PetscCall(PetscOptionsHasHelp(NULL, &helpRequested));
 
-  /* Two PetscOptionsBegin/End groups so `-help` renders a clean "required" vs
-   * "optional" split (PETSc prints groups in registration order).
-   *
-   * These are the options common to both kernels, so the groups are labeled
-   * "PETGEM" rather than "fm.csem": im.csem registers them through this same
-   * reader. */
+  /* Options common to every kernel */
   PetscOptionsBegin(PETSC_COMM_WORLD, NULL, "PETGEM: required options", "PETGEM");
 
   PetscCall(PetscOptionsString("-input_filename", "[REQUIRED] Unified PETGEM input bundle (mesh, sigma, materials_id, receivers, sources)",
@@ -409,8 +383,6 @@ PetscErrorCode readPetgemParams(PetgemParams *params) {
 
   PetscOptionsEnd();
 
-  /* Both option groups have now been printed under -help; skip argument enforcement and model/directory setup. The
-   * caller (runCsemForward / runCsemInverse) exits right after parsing. */
   if (helpRequested) {
     PetscFunctionReturn(PETSC_SUCCESS);
   }
@@ -435,22 +407,8 @@ PetscErrorCode readPetgemParams(PetgemParams *params) {
 /**
  * @brief Loads the mesh, model, order and receivers from a unified PETGEM HDF5 bundle.
  *
- * This routine reads the method-independent part of the simulation input
- * file (mesh, model fields, order and receivers) and reconstructs the
- * runtime PETSc objects required by the solver.
- *
- * Loading is split into two stages:
- *
- * - Phase 1 (parallel I/O): builds the DMPlex mesh, loads topology,
- *   distributes it across ranks, and reconstructs the combined per-cell
- *   model vector. This vector is then split into conductivity and
- *   material-ID fields using local sections.
- *
- * - Phase 2 (serial I/O on PETSC_COMM_SELF): reads /order and /receivers.
- *
- * The function enforces consistency between the bundled data layout
- * and the internal DM structure, and applies CLI overrides when present
- * (e.g., -order).
+ * The mesh and the model are read in parallel (loadMeshAndModel); the order and
+ * the receivers on every rank (PETSC_COMM_SELF).
  */
 PetscErrorCode loadModelInputs(PetgemParams *params, DM *dm, Vec *conductivity, Vec *materialsId, Vec *receivers) {
   PetscFunctionBeginUser;

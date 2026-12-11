@@ -3,9 +3,8 @@
 * fm_csem_unit_cube - Gmsh geometry for the PETGEM FM-CSEM test dataset
 *
 * Homogeneous unit cube [0,1]^3 with a single material, driven through the
-* same forward workflow as examples/fm_csem_marine (gmsh -> preprocess ->
-* fm.csem). It is the small, fast, canonical fixture the whole FM-CSEM test
-* suite is built around (see README.md and ../../tests/README.md).
+* same forward workflow as examples/fm_csem_marine. Dataset of the FM-CSEM
+* tests (see README.md and ../../tests/README.md).
 *
 * Acquisition (provenance for the generated input bundle):
 *    Conductivity  --> isotropic sigma = 1.0 S/m           (sigmas.txt)
@@ -14,12 +13,8 @@
 *    Receivers     --> three points at y = z = 0.25,
 *                      x in {0.25, 0.5, 0.75}               (receivers.txt)
 *
-* Structured transfinite mesh: unlike an unstructured Delaunay fill, a
-* transfinite lattice is DETERMINISTIC (identical node layout and cell
-* connectivity across gmsh versions), so CI regenerates a bit-stable bundle.
-* N divisions per edge -> (N+1)^3 vertices and 6*N^3 tetrahedra; N = 6 keeps
-* the mesh tiny (343 vertices, 1296 tets) yet still activates every DOF entity
-* class (edge / face / interior) at orders 1-3.
+* Structured transfinite mesh. N divisions per edge -> (N+1)^3 vertices and
+* 6*N^3 tetrahedra; N = 6 gives 343 vertices and 1296 tetrahedra.
 *
 * by the PETGEM team
 *********************************************************************/

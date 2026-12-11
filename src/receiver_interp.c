@@ -9,20 +9,10 @@
 
 /*
  * Notes:
- * Conventions (sign, dofSigns, basis evaluation order) match the forward
- * kernel; the column indexing uses the global section so cross-rank ghost
- * DOFs are routed correctly.
- *
- * MPI-invariance of Q requires TWO things, both handled below:
- *   (1) COLUMNS: closure DOFs addressed through the GLOBAL section, so a
- *       receiver's row carries the same global column ids on every rank.
- *   (2) ROWS: each receiver assembled EXACTLY ONCE. Because `receivers` is a
- *       replicated (COMM_SELF) Vec, every rank locates every receiver against
- *       its local cells, and a receiver on a partition boundary is found by
- *       several ranks; with ADD_VALUES those duplicates would accumulate and
- *       make Q (and Q*x, the misfit, the inversion) rank-count-dependent. Each
- *       receiver is therefore assigned to a single owner (the lowest rank that
- *       located it) and skipped on every other rank. */
+ * The columns of Q are addressed through the global section. Each receiver row
+ * is assembled once, by the lowest rank that locates the receiver, so Q does not
+ * depend on the number of ranks.
+ */
 
 /* PETSc libraries */
 #include <petsc.h>
@@ -37,16 +27,16 @@
 #include "receiver_interp.h"
 
 /**
- * @brief Decodes a global DOF index returned by DMPlexGetClosureIndices
+ * @brief Decodes a global dof index returned by DMPlexGetClosureIndices
  *        against a global PetscSection.
  *
- * PETSc encodes ghost DOFs (owned by another rank but reachable through
- * the closure) as `-(global_offset + 1)`, and owned DOFs as the offset
+ * PETSc encodes ghost dofs (owned by another rank but reachable through
+ * the closure) as `-(global_offset + 1)`, and owned dofs as the offset
  * itself.  This helper restores the positive global offset uniformly.
  *
  * @param[in] rawIdx Value pulled from the globalIdx[] array.
  *
- * @return Non-negative global DOF offset.
+ * @return Non-negative global dof offset.
  */
 static inline PetscInt decodeGlobalDof(PetscInt rawIdx) {
   return (rawIdx >= 0) ? rawIdx : -(rawIdx + 1);
@@ -159,7 +149,7 @@ static PetscErrorCode addReceiverRow(DM dm, const Grid *grid, PetscInt ridx, con
   PetscCall(tetrahedronXyzToReference(cell->coordinates, point, XiEtaZeta));
   PetscCall(evaluateNedelecBasis(&grid->fem, cell, XiEtaZeta, Ni, NiCurl));
 
-  /* Local indices flag constrained DOFs (< 0); global indices give the columns, in the same closure order */
+  /* Local indices flag constrained dofs (< 0); global indices give the columns, in the same closure order */
   PetscCall(DMGetLocalSection(dm, &section));
   PetscCall(DMGetGlobalSection(dm, &globalSection));
   PetscCall(DMPlexGetClosureIndices(dm, section, section, cellId, PETSC_TRUE, &numLocal, &localIdx, NULL, NULL));
@@ -315,7 +305,7 @@ PetscErrorCode createReceiverFields(const ReceiverInterpolationMatrices *Q, Vec 
 }
 
 /**
- * @brief Interpolates E and H = curl(E)/(iωμ) at the receivers for one solution.
+ * @brief Interpolates E and H = curl(E)/(i omega mu) at the receivers for one solution.
  */
 PetscErrorCode interpolateReceiverFields(const ReceiverInterpolationMatrices *Q, Vec x, PetscScalar constFactor,
                                          Vec fields[NUM_RECEIVER_FIELDS]) {
@@ -327,11 +317,6 @@ PetscErrorCode interpolateReceiverFields(const ReceiverInterpolationMatrices *Q,
 
 /**
  * @brief Destroys the Vecs created by createReceiverFields().
- *
- * @param[in,out] fields  Field Vecs.
- *
- * @return PetscErrorCode PETSC_SUCCESS on success,
- *         or a PETSc error code otherwise.
  */
 PetscErrorCode destroyReceiverFields(Vec fields[NUM_RECEIVER_FIELDS]) {
   PetscFunctionBeginUser;

@@ -3,10 +3,7 @@
 
 ``geometry/mesh.geo`` meshes only two physical volumes: AIR (tag 1, z>0)
 and BG (tag 2, z<0). The INVERT parameter region and the ANOMALY body are not
-meshed as geometric volumes - they are assigned by re-tagging cells after
-meshing, which changes only material labels and leaves the mesh topology
-untouched. A conductivity contrast is a material value, not a mesh
-feature.
+meshed as geometric volumes - they are assigned by re-tagging cells after meshing.
 
 Produces, into ../geometry/:
 
@@ -24,19 +21,15 @@ convention examples/fm_csem_marine uses: depth is a negative z, z=0 is the inter
 
 RZ, AZT and AZB are negative (AZT is the shallower, AZB the deeper bound).
 
-RX/RZ/AX/AZT/AZB are read from mesh.geo, which already declares them for
-its refinement fields.
+RX/RZ/AX/AZT/AZB are read from mesh.geo.
 
 Run from anywhere; needs gmsh on PATH only for -force:
 
     python3 scripts/build_meshes.py -verify    # check shipped meshes, no writes
     python3 scripts/build_meshes.py -force     # re-mesh with gmsh, overwrite
 
-With the gmsh shipped in the petgem-env image, -force reproduces the two
-meshes BYTE-IDENTICALLY, so regenerating is safe there. Under a different gmsh
-version the mesh may differ, which changes the discretization and therefore the
-forward responses: rerun the whole pipeline (see the case README) and refresh
-reference/reference_metrics.json. Check with -verify first.
+A different gmsh version may give a different mesh; the pipeline and
+reference/reference_metrics.json must then be regenerated.
 """
 import os
 import sys

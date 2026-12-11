@@ -4,8 +4,7 @@
  * Date: 2026-10-09
  *
  * Description:
- * CSEM physics: transmitters, the PEC grid, the dipole right-hand side and the
- * fields at the receivers.
+ * CSEM physics: transmitters, the PEC grid and the fields at the receivers.
  */
 
 /* PETSc libraries */
@@ -176,11 +175,6 @@ PetscErrorCode loadCsemSources(const PetgemParams *params, CsemSourceSet *source
  * @brief Frees the dipole records and the transmitter map of a source set.
  *
  * Releases sourceArray and transmitter and resets the counters.
- *
- * @param[in,out] sources  Source set.
- *
- * @return PetscErrorCode PETSC_SUCCESS on success,
- *         or a PETSc error code otherwise.
  */
 PetscErrorCode destroyCsemSourceSet(CsemSourceSet *sources) {
   PetscFunctionBeginUser;
@@ -335,11 +329,6 @@ PetscErrorCode logCsemSourceTableRow(MPI_Comm comm, const char *lead, const Csem
  * The number of transmitters and of records by kind, then one subsection per
  * transmitter (its record, or the summary of its records), or one table row
  * per transmitter beyond CSEM_LOG_MAX_BLOCKS transmitters.
- *
- * @param[in] sources  Source set.
- *
- * @return PetscErrorCode PETSC_SUCCESS on success,
- *         or a PETSc error code otherwise.
  */
 PetscErrorCode logCsemTransmitters(const CsemSourceSet *sources) {
   PetscFunctionBeginUser;
@@ -434,7 +423,7 @@ PetscErrorCode setupCsemGrid(PetscInt order, DM *dm, Grid *grid) {
  * @brief Computes electric and magnetic fields at receivers (forward kernel).
  *
  * Locates the receivers in the mesh, interpolates the H(curl) solution X to
- * obtain E at each receiver, derives H via H = curl(E)/(iωμ), and writes a
+ * obtain E at each receiver, derives H via H = curl(E)/(i omega mu), and writes a
  * SINGLE HDF5 response file containing every source. The file groups the
  * responses by source (one subgroup per transmitter) and carries run-wide
  * provenance attributes at the root:
@@ -458,7 +447,7 @@ PetscErrorCode setupCsemGrid(PetscInt order, DM *dm, Grid *grid) {
  * by loadModelInputs - passed through so postprocessing does not re-open the
  * input HDF5.
  *
- * @note Assumes 3D H(curl) Nédélec elements. Receivers outside the
+ * @note Assumes 3D H(curl) Nedelec elements. Receivers outside the
  *       computational domain trigger a warning and are skipped.
  */
 PetscErrorCode computeCsemResponses(const PetgemParams *params, const CsemSourceSet sources, const DM dm, const Grid *grid, Vec receivers,

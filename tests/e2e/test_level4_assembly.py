@@ -3,8 +3,8 @@
 Runs fm.csem with a trivial solver and checks, from the run report:
   * no `Error element` from the per-cell gradient-kernel check,
   * the unit-cube mesh topology,
-  * the Nedelec DOF-per-entity closed forms,
-  * 0 < global DOFs <= total DOFs (boundary DOFs are constrained).
+  * the Nedelec dof-per-entity closed forms,
+  * 0 < global dofs <= total dofs (boundary dofs are constrained).
 """
 import pytest
 
@@ -33,14 +33,14 @@ def test_global_assembly(fm_run, order):
     for key, expected in MESH.items():
         assert s.get(key) == expected, f"order {order}: mesh {key}={s.get(key)} expected {expected}"
 
-    # (c) per-order Nedelec DOF-per-entity closed forms.
+    # (c) per-order Nedelec dof-per-entity closed forms.
     assert s["order"] == order
     assert s["dof_edge"] == order
     assert s["dof_face"] == order * (order - 1)
     assert s["dof_volume"] == order * (order - 1) * (order - 2) // 2
 
-    # (d) global DOF count bounded by the total (pre-boundary-condition) count.
+    # (d) global dof count bounded by the total (pre-boundary-condition) count.
     total = (s["edges"] * s["dof_edge"] + s["faces"] * s["dof_face"] + s["cells"] * s["dof_volume"])
     assert 0 < s["dofs"] <= total, (
-        f"order {order}: free DOFs {s['dofs']} not in (0, total {total}] "
-        f"(boundary DOFs are constrained, so free <= total)")
+        f"order {order}: free dofs {s['dofs']} not in (0, total {total}] "
+        f"(boundary dofs are constrained, so free <= total)")

@@ -93,8 +93,7 @@ Generic input and output lives in ``io.c``. The physics-specific part lives in
 - Every inversion option is ``-im_*``.
 - Every kernel composes output paths with ``buildOutputPath()`` and writes the
   same root provenance block with ``writeRunProvenance()`` (see :doc:`formats`).
-  Add product-specific attributes after that call rather than writing a second,
-  parallel provenance block.
+  Add product-specific attributes after that call.
 
 Code conventions
 ----------------

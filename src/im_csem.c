@@ -21,7 +21,7 @@ static char imHelp[] = "========================================================
  PETGEM  im.csem  --  CSEM inversion kernel\n\
 ================================================================\n\
 \n\
- Recovers a 3-D conductivity model from CSEM data by L-BFGS with\n\
+ Recovers a 3D conductivity model from CSEM data by L-BFGS with\n\
  an adjoint-state gradient.\n\
 \n\
 QUICK START\n\
@@ -49,8 +49,28 @@ OPTIONAL  (inversion control; defaults in brackets)\n\
   -im_observed_file <f>      Observed-data file (req. fm_native)\n\
   -im_data_components <l>    Fitted data, comma-separated:\n\
                              Ex Ey Ez Hx Hy Hz Zxx Zxy Zyx Zyy  [Ex]\n\
+  -im_restart <f>            Start from a previous output\n\
+  -im_huber <r>              Huber threshold (0=L2)           [0]\n\
+  -im_anisotropy <a>         iso | vti                      [iso]\n\
+  -im_lambda_anisotropy <r>  Weight of ||X_h - X_v||^2 (vti)  [0]\n\
+  -im_precond_probes <n>     Probes of L-BFGS H0 (0=off)      [0]\n\
+  -im_precond_power <r>      Exponent of L-BFGS H0          [0.5]\n\
+  -im_precond_refresh <n>    Iters between H0 (0=once)        [0]\n\
   -im_gradient_check         Check the gradients and stop\n\
   -im_gradient_check_eps <l> Check step sizes   [1e-1,1e-2,1e-3,1e-4]\n\
+\n\
+JACOBIAN AND POSTERIOR  (no inversion; defaults in brackets)\n\
+  -im_jacobian               Compute Jacobian and sensitivity\n\
+  -im_jacobian_check         Check the Jacobian\n\
+  -im_jacobian_write         Write the Jacobian\n\
+  -im_jacobian_batch <n>     Adjoint RHS per solve           [16]\n\
+  -im_jacobian_memory <r>    Memory limit per rank (GiB)      [1]\n\
+  -im_posterior              Posterior (needs -im_jacobian)\n\
+  -im_posterior_rank <n>     Max eigenpairs (0=memory limit)  [0]\n\
+  -im_posterior_tol <r>      Smallest eigenvalue           [0.03]\n\
+  -im_posterior_modes <n>    Eigenvectors written             [0]\n\
+  -im_posterior_psf <l>      x,y,z points of the PSF\n\
+  -im_posterior_check        Check the posterior\n\
 \n\
 FIELD FORMULATION  (defaults in brackets)\n\
   -csem_formulation <f>      total | secondary            [total]\n\
@@ -59,10 +79,6 @@ FIELD FORMULATION  (defaults in brackets)\n\
                              background has layers, else model]\n\
   -csem_background_file <f>  HDF5 file with the /background group\n\
                              [the input bundle]\n\
-\n\
- Every inversion option is -im_* (matching this kernel and the\n\
- `petgem im.csem` subcommand); the formulation options -csem_* are\n\
- shared with fm.csem.\n\
 \n\
 EXAMPLES\n\
   mpirun -n 56 ./im.csem -options_file params_p1.txt -output_dir out/\n\

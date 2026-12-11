@@ -10,8 +10,8 @@
 
 /*
  * Notes:
- * Each kernel is called from its own binary (fm.csem, im.csem, fm.mt, fm.tdcsem) and
- * from the unified dispatcher (petgem). Each one owns the whole PETSc
+ * Each kernel is called from its own binary (fm.csem, im.csem, fm.mt, im.mt,
+ * fm.tdcsem) and from the unified dispatcher (petgem). Each one owns the whole PETSc
  * lifecycle (PetscInitialize ... PetscFinalize) and returns the exit status.
  */
 

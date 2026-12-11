@@ -22,7 +22,7 @@ Test levels
      - 1-6
      - C harness ``test_basis.c``
    * - 2
-     - DOF ordering
+     - Ordering of the dofs
      - 1-6
      - C harness ``test_dofs.c``
    * - 3
@@ -135,7 +135,7 @@ Test levels
        check with the model background, sensitivity equal to the total field
 
 Levels 4 and 5 stop at order 3: orders 1, 2 and 3 already have edge, face and
-interior DOFs, and higher orders only add more of the same. Level 6 runs the
+interior dofs, and higher orders only add more of the same. Level 6 runs the
 manufactured-solution program described in :doc:`method`.
 
 ``tests/unit/test_layers.py`` checks the module layering described in
@@ -185,7 +185,7 @@ only the tests that do not start a kernel.
 
 Tolerances
 ----------
-- Levels 1-3 check analytic properties (DOF counts, reproduction of constant
+- Levels 1-3 check analytic properties (dof counts, reproduction of constant
   fields, partition of unity, symmetry, :math:`K_e G_e = 0`, Nédélec
   interpolation) to about ``1e-9``.
 - The layered dipole matches `empymod`_ to ``1e-7`` and the closed-form whole

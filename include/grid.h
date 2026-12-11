@@ -18,33 +18,28 @@
 /**
  * @brief Finite-element space descriptor.
  *
- * Bundles the fields needed by the fem routines (element matrices,
- * gradient matrix) so those signatures do not need to carry
- * order + DOF counts separately.
- *
- * DOF-class layout inside the per-cell H(curl) vector (length numDofInCell)
+ * Layout of the dof classes inside the per-cell H(curl) vector (length numDofInCell)
  * matches PETSc DMPlex's closure-traversal order (cell -> faces -> edges
  * -> vertices), which is also the order the reference Nedelec basis
- * (femOrient in src/fem.c) emits its per-cell DOFs in:
+ * (femOrient in src/fem.c) emits its per-cell dofs in:
  *   order=1: edges only         [edges 0..5]                       (6)
  *   order=2: faces-then-edges   [faces 0..7, edges 8..19]           (20)
  *   order=3: volume-faces-edges [volume 0..2, faces 3..26,
  *                               edges 27..44]                     (45)
  *   order=k (>=3) generally: [volume 0..nVol-1, faces nVol..nVol+nFace-1,
  *                            edges nVol+nFace..numDofInCell-1].
- * The *Offset fields mark the first index of each class (== numDofInCell
- * when the class is empty), so loops can iterate `[offset, offset+count)`
- * without a per-order switch.
+ * The *Offset fields mark the first index of each class (numDofInCell when
+ * the class is empty).
  */
 typedef struct {
   PetscInt order;          /**< Basis order (1, 2, 3, ...). */
-  PetscInt numDofInCell;   /**< Total H(curl) DOFs per cell. */
-  PetscInt numH1DofInCell; /**< P_order H1 DOFs per cell; column count of the G discrete gradient. */
+  PetscInt numDofInCell;   /**< Total H(curl) dofs per cell. */
+  PetscInt numH1DofInCell; /**< P_order H1 dofs per cell; column count of the G discrete gradient. */
 
-  /* Per-entity DOF counts */
-  PetscInt numDofPerEdge;   /**< H(curl) DOFs per edge. */
-  PetscInt numDofPerFace;   /**< H(curl) DOFs per face. */
-  PetscInt numDofPerVolume; /**< H(curl) DOFs in the volume (interior). */
+  /* Per-entity dof counts */
+  PetscInt numDofPerEdge;   /**< H(curl) dofs per edge. */
+  PetscInt numDofPerFace;   /**< H(curl) dofs per face. */
+  PetscInt numDofPerVolume; /**< H(curl) dofs in the volume (interior). */
 
   /* Per-class totals (per cell) */
   PetscInt numEdgeDof;   /**< = NUM_EDGES_PER_CELL * numDofPerEdge. */
@@ -52,16 +47,16 @@ typedef struct {
   PetscInt numVolumeDof; /**< = numDofPerVolume. */
 
   /* Offsets into the faces-first layout above */
-  PetscInt faceDofOffset;   /**< First index of the face-DOF class. */
-  PetscInt edgeDofOffset;   /**< First index of the edge-DOF class. */
-  PetscInt volumeDofOffset; /**< First index of the volume-DOF class. */
+  PetscInt faceDofOffset;   /**< First index of the face-dof class. */
+  PetscInt edgeDofOffset;   /**< First index of the edge-dof class. */
+  PetscInt volumeDofOffset; /**< First index of the volume-dof class. */
 } FemSpace;
 
 /**
  * @brief Boundary condition applied to the H(curl) space on the outer boundary.
  */
 typedef enum {
-  PETGEM_BC_PEC,    /**< n x E = 0: boundary DOFs constrained (homogeneous Dirichlet). */
+  PETGEM_BC_PEC,    /**< n x E = 0: boundary dofs constrained (homogeneous Dirichlet). */
   PETGEM_BC_NATURAL /**< No constraint: boundary data enter through the right-hand side. */
 } PetgemBoundaryCondition;
 
@@ -97,7 +92,7 @@ typedef struct {
  * @brief Configures a DMPlex object with H(curl) and H1 sections.
  *
  * Marks the outer boundary faces in the "Boundary" label (value 100) for every
- * boundary condition; only PETGEM_BC_PEC constrains their DOFs.
+ * boundary condition; only PETGEM_BC_PEC constrains their dofs.
  *
  * @param[in]     order   Basis order.
  * @param[in]     bc      Boundary condition of the H(curl) section.

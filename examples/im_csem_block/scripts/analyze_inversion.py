@@ -13,8 +13,8 @@ diagnostics:
     - conductor volume
     - PASS / FAIL against documented tolerances
 
-The tool is problem-independent: the true model, the anomaly search box and
-the acceptance tolerances are read from a reference JSON, so it works for any
+The true model, the anomaly search box and the acceptance tolerances are
+read from a reference JSON, so it works for any
 CSEM inversion example (see examples/im_csem_block/reference/reference_metrics.json).
 
 Inputs it reads from the run directory:

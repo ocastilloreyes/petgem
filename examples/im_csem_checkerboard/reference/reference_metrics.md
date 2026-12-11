@@ -13,8 +13,7 @@ Produced on the current `geometry/mesh.geo` (57276 cells, 355502 DOFs at order
 2) with the PCBDDC iterative solver (`configs/solver_bddc.txt`) on **112 MPI
 tasks** (one node), in 00:39:45.
 
-The domain decomposition is part of the configuration: the L-BFGS path follows
-the preconditioned solves, so reproduce these metrics at 112 tasks.
+The L-BFGS path depends on the number of MPI tasks.
 
 ## True model
 
@@ -38,9 +37,7 @@ A checkerboard of four 200 m cubes at the same depth in a uniform halfspace.
 
 The conductors sit on the (+,−)/(−,+) diagonal and the resistors on the
 (+,+)/(−,−) diagonal, so each quadrant of the survey holds exactly one body.
-That is what makes the quadrant a valid search region for attributing a smeared
-reconstruction to the right target, and it is how `search_box_m` is set in
-`reference_metrics.json`.
+`search_box_m` in `reference_metrics.json` is the quadrant.
 
 ## Survey
 
@@ -62,8 +59,7 @@ Built from `geometry/mesh.geo` by `scripts/build_meshes.py`.
 | `mesh_true.msh` (true model) | 57276 | AIR = 20040, BG = 15387, INVERT = 15519, COND = 3173, RES = 3157 |
 
 Both meshes share one set of nodes and cells and differ only in their material
-labels. COND carries both 10 Ω·m cubes and RES both 1000 Ω·m cubes, so the four
-bodies need two tags rather than four.
+labels. COND carries both 10 Ω·m cubes and RES both 1000 Ω·m cubes.
 
 ## Observed data
 
@@ -73,9 +69,7 @@ bodies need two tags rather than four.
 | noise seed | 20260922 |
 | RMS of the true model | 0.9864 |
 
-RMS ≈ 1 for the true model confirms the observed data lies exactly one
-noise-level away from the truth - i.e. the noise model is statistically
-consistent with how the inversion weights the misfit. The value is computed by
+The RMS of the true model is computed by
 `utils/make_observed.py` and stored as the `rms_true_model` attribute of
 `observed.h5`.
 
@@ -104,18 +98,15 @@ Table 2 of the paper, as set in `configs/params_im.txt`:
 Each evaluation issues `2 x n_freq` = 14 linear solves (forward and adjoint
 share the KSP), so the run performed 1176 solves at 2.03 s each.
 
-**The step count is not reproducible to the unit.** Two runs from the same
-bundle on 112 tasks can differ by one step.
+Two runs from the same bundle on 112 tasks can differ by one step.
 
-`num_iterations` (accepted L-BFGS steps) and `num_objgrad_evaluations` (length
-of `/rms_history`) are two different counters, and conflating them is the
-classic mistake here. `/rms_history` also records rejected line-search trials,
-so it is not monotone even though the accepted steps are.
+`num_iterations` counts the accepted L-BFGS steps and
+`num_objgrad_evaluations` the evaluations (length of `/rms_history`), rejected
+line-search trials included.
 
 ## Recovered model
 
-Background: 100.0 Ω·m, unchanged - only the `INVERT` region is free, and the
-recovered model holds air at 1e8 and BG at 100.0000 exactly.
+Background: 100.0 Ω·m (held fixed).
 
 | body | true ρ | peak ρ | mean ρ | contrast | centroid | lat. offset | vert. offset | volume | in box |
 |---|---|---|---|---|---|---|---|---|---|
@@ -124,7 +115,7 @@ recovered model holds air at 1e8 and BG at 100.0000 exactly.
 | R1 | 1000 Ω·m | 300.8 | 167.2 | 22 % | (164, 181, −153) | 33.4 m | +47.4 m | 5.41 × 10⁵ m³ | 98 % |
 | R2 | 1000 Ω·m | 338.2 | 163.8 | 21 % | (−136, −157, −139) | 15.6 m | +61.4 m | 7.09 × 10⁵ m³ | 100 % |
 
-Definitions, as the analyzer computes them. **"Peak"** is the extremum of cell
+**"Peak"** is the extremum of cell
 resistivity inside the body's quadrant - the minimum for a conductor, the
 maximum for a resistor - a single-cell value. **"Mean"** is the volume-weighted geometric
 mean over the true body box and is the quantity the amplitude tolerance is set
@@ -135,22 +126,18 @@ over the cells that cross the detection threshold (ρ < 30 Ω·m for a conductor
 ρ > 250 Ω·m for a resistor), and both offsets follow from it. The volume is the sum of those same cells. "In box" is the share of that
 volume falling inside the true cube.
 
-### Cross-contamination: none
+### Wrong-sign cells
 
-Of the 6330 cells inside the four true boxes, **zero** have the wrong sign - no
-resistive cell in a conductor, no conductive cell in a resistor. Outside the
-boxes, only 88 conductive cells and 1 resistive cell are anomalous, and all of them
-lie 104-148 m from their own body center; a cube corner is at 173 m, so that is
-the smearing halo, not an artifact elsewhere in the model.
+None of the 6330 cells inside the four true boxes has the wrong sign. Outside
+the boxes, 88 conductive cells and 1 resistive cell are anomalous, 104-148 m
+from their body center.
 
-### Amplitude: the expected asymmetry
+### Amplitude
 
-The conductors recover 50-54 % of their true log-contrast, the resistors 21-22 % -
-a factor 2.4. This is physics, not a solver deficiency: a CSEM field is far more
-sensitive to a conductor than to a resistor of the same contrast.
+The conductors recover 50-54 % of their true log-contrast, the resistors 21-22 %.
 
-The depth profile shows the same limitation and the shallow bias, as volume-
-weighted geometric mean ρ in each body column (|x−x_c| ≤ 100, |y−y_c| ≤ 100):
+Volume-weighted geometric mean ρ in each body column (|x−x_c| ≤ 100,
+|y−y_c| ≤ 100):
 
 | band | C1 | C2 | R1 | R2 |
 |---|---|---|---|---|
@@ -158,34 +145,6 @@ weighted geometric mean ρ in each body column (|x−x_c| ≤ 100, |y−y_c| ≤
 | **z ∈ [−200, −100]** | **22.2** | **20.1** | **199.9** | **198.5** |
 | z ∈ [−300, −200] | 45.5 | 43.3 | 139.8 | 134.0 |
 | z ∈ [−400, −300] | 57.0 | 54.9 | 115.9 | 113.2 |
-
-The anomaly concentrates in the upper half of the true body and decays below
-it - source and receivers both sit on the air/earth interface at a 4 km offset,
-so the airwave dominates and |Ex| is nearly flat above 10 Hz (median 5.15e-10 at
-10 Hz against 4.03e-10 at 1500 Hz).
-
-### What this case tests, and how it answered
-
-`examples/im_csem_block` asks whether a single conductor is recovered at all. This one asks
-three further questions. All three are answered by the run above.
-
-1. **Polarity.** Does each quadrant come back with the correct sign? **Yes**, all
-   four. The analyzer checks this first, before any quantitative tolerance.
-2. **Cross-contamination.** Does a conductor leak into the neighboring
-   resistor's quadrant? **No** - zero wrong-sign cells among the 6330 inside the
-   true boxes.
-3. **Separation.** Are the bodies resolved as four distinct anomalies across
-   their 100 m gaps, or smeared into one structure? **Distinct.** Every body's
-   recovered volume is at or below the true 8 x 10^6 m^3 with an in-box fraction
-   of 83-100 %, so nothing has merged; the failure mode to watch for is the
-   opposite one, a volume much larger than the truth with a low in-box fraction.
-
-What the case does *not* demonstrate is amplitude recovery. The conductors come
-back at 50-54 % of their true log-contrast and the resistors at 21-22 %, so any
-claim that the inversion "recovers the amplitude" of these bodies is not
-supported by these numbers. The location and the sign are recovered; the
-magnitude is not, and the 2.4x conductor/resistor asymmetry is the expected
-physics rather than a defect.
 
 ## Convergence record
 
@@ -208,14 +167,9 @@ python3 examples/im_csem_checkerboard/scripts/analyze_inversion.py \
 ```
 
 It reports PASS when every value falls inside the tolerances in
-`reference_metrics.json`. Those bands are set around the run recorded here, wide
-enough for the run-to-run drift noted above and for a re-meshed discretization,
-tight enough to fail if a body is lost, misplaced or comes back with the wrong
-sign. Re-meshing changes the discretization, so it requires the whole pipeline
-to be rerun and this file regenerated.
+`reference_metrics.json`.
 
-The convergence record is extracted from a finished run rather than written by
-the kernel; the two commands are in the case README under "Convergence record".
+The commands that extract the convergence record are in the case README under "Convergence record".
 The step count in `lbfgs_log.txt` must match `iterations` in
 `reference_metrics.json`, and the row count in `rms_history.txt` must match
 `objgrad_evaluations`.

@@ -20,18 +20,15 @@ def _txt(da):
 def parse_vtu_model(run_dir):
     """Combine all VTU pieces of the highest-iteration snapshot into
     (centroid_xyz, rho, volume) arrays over every cell."""
-    # Current layout is run_dir/snapshots/iterNNNN_rRRRR.vtu. Two earlier ones
-    # exist in the wild - <stem>_snapshots/model_iterNNNN_rRRRR.vtu, and
-    # <stem>_iterNNNNN_pRRRR.vtu flat in run_dir - so accept all three and let
-    # an existing results directory still analyze.
+    # Accepted layouts: snapshots/iterNNNN_rRRRR.vtu, <stem>_snapshots/model_iterNNNN_rRRRR.vtu
+    # and <stem>_iterNNNNN_pRRRR.vtu.
     vtus = (glob.glob(os.path.join(run_dir, "snapshots", "iter*_r*.vtu"))
             + glob.glob(os.path.join(run_dir, "*_snapshots", "*iter*_r*.vtu"))
             + glob.glob(os.path.join(run_dir, "*_iter*_p*.vtu")))
     if not vtus:
         sys.exit(f"ERROR: no VTU snapshots found under {run_dir} "
                  f"(looked for snapshots/iter*_r*.vtu and the two older layouts)")
-    # No leading underscore in the pattern: it must match "iter0103_r0000.vtu"
-    # as well as "..._iter00096_p0110.vtu".
+    # Matches "iter0103_r0000.vtu" and "..._iter00096_p0110.vtu"
     rank_re = re.compile(r"iter0*(\d+)_[pr]\d+\.vtu$")
     iters = {int(rank_re.search(name).group(1)) for name in vtus}
     last = max(iters)
@@ -66,20 +63,13 @@ def parse_vtu_model(run_dir):
 def read_convergence(run_dir):
     """Return (rms0, rms_final, iterations, evaluations, reason).
 
-    Two distinct counters, and conflating them is the classic mistake here:
-    ``iterations`` is the accepted-L-BFGS-step count, ``evaluations`` is the
-    number of objective-gradient evaluations. The latter is larger by the
-    rejected line-search trials, and it is what ``rms_history`` is indexed by -
-    which is also why that series is not monotone.
-
-    Files written before ``num_objgrad_evaluations`` existed stored the
-    evaluation count in ``num_iterations``; there the step count is
-    unrecoverable, so it is reported as None.
+    ``iterations`` is the number of accepted L-BFGS steps and ``evaluations`` the
+    number of objective-gradient evaluations (the length of ``rms_history``).
+    ``iterations`` is None for files without ``num_objgrad_evaluations``.
     """
     if h5py is None:
         return (None, None, None, None, None)
-    # Identify the result by content, not by name: an inversion result is the
-    # HDF5 in run_dir that carries /rms_history.
+    # The result file is the HDF5 in run_dir that holds /rms_history
     hit = None
     for cand in sorted(glob.glob(os.path.join(run_dir, "*.h5"))):
         try:
@@ -88,7 +78,7 @@ def read_convergence(run_dir):
                     hit = cand
                     break
         except OSError:
-            continue          # not readable HDF5, or busy: not our result file
+            continue          # not a readable HDF5 file
     if hit is None:
         return (None, None, None, None, None)
     with h5py.File(hit, "r") as h:
@@ -98,7 +88,7 @@ def read_convergence(run_dir):
         reason = h.attrs.get("convergence_reason")
         if isinstance(reason, bytes):
             reason = reason.decode()
-    if ev is None:          # legacy file: num_iterations actually held evaluations
+    if ev is None:          # older files: num_iterations holds the evaluations
         it, ev = None, it
     if rms is None:
         return (None, None, it, ev, reason)

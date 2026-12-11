@@ -12,13 +12,13 @@
  *   - assembleCsemSecondaryRhs equals iωμ Ms(σ - σ_b) E_p,h for two source
  *     sets at different frequencies, Ms assembled by assembleMaxwellOperator
  *     (layered background, natural boundary);
- *   - model background: x_s + E_p,h = x_t with MUMPS, at the DOFs and at the
+ *   - model background: x_s + E_p,h = x_t with MUMPS, at the dofs and at the
  *     receivers (addCsemPrimaryAtReceivers); a background equal to the model
  *     gives b = 0;
  *   - layered background: addCsemPrimaryAtReceivers adds the analytic field;
  *     the interpolated E_p,h and curl(E_p,h)/(iωμ) match the analytic E and H
  *     in a small box away from the source (the curl converges one order
- *     below E), and shared DOFs hold the same value on every rank; a source
+ *     below E), and shared dofs hold the same value on every rank; a source
  *     in a cell with sigma != sigma_b is rejected;
  *   - receivers on a layer interface take the layer of the cell that
  *     interpolates them (Q->cellCentroids): addCsemPrimaryAtReceivers and the
@@ -603,7 +603,7 @@ static void check_layered_conventions(PetscInt order) {
   primary_global(dm, &primary, 0, &xp);
   PetscCallAbort(PETSC_COMM_WORLD, interpolateReceiverFields(&Q, xp, iOmegaMu(freq), f));
 
-  /* Shared DOFs hold the owner's value on every rank */
+  /* Shared dofs hold the owner's value on every rank */
   {
     Vec       loc;
     PetscReal nd, ne;

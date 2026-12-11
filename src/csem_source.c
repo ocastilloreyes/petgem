@@ -31,7 +31,7 @@
 
 /** @brief Cell contributions to the columns of the right-hand side matrix. */
 typedef struct {
-  PetscInt     nE;     /**< Values per contribution (DOFs per cell). */
+  PetscInt     nE;     /**< Values per contribution (dofs per cell). */
   PetscInt     num;    /**< Number of contributions. */
   PetscInt     cap;    /**< Allocated contributions. */
   PetscInt    *column; /**< Column of each contribution. */

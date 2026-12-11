@@ -5,17 +5,15 @@
  *
  * Description:
  * Finite-element interface for PETGEM, built on the MFEM-style reference-element
- * bases (fe_nedelec.c for H(curl), fe_nodal.c for H1) for orders order = 1..6.
+ * bases (fe_nedelec.c for H(curl), fe_nodal.c for H1) for orders 1 to 6.
  *
  * Orientation is geometric and folded into the element routines (femOrient on
  * the reference field, keyed by the lexicographic order of the cell's vertex
- * coordinates), so there are NO external per-DOF sign multipliers: the values,
- * curls, mass/stiffness and discrete gradient returned here are already oriented
- * and ready to insert into the DMPlex-closure-ordered global system.
+ * coordinates): the values, curls, mass/stiffness
+ * and discrete gradient returned here are oriented, in DMPlex closure order.
  *
- * The struct-based signatures below (Cell / FemSpace / Quadrature3D) are thin
- * adapters over the reference core so the assembly, postprocessing and
- * receiver-interpolation code can stay DMPlex-centric.
+ * The functions below (Cell / FemSpace / Quadrature3D) are adapters over the
+ * reference core.
  */
 
 #ifndef FEM_H
@@ -80,9 +78,8 @@ PetscErrorCode tetrahedronXyzToReference(const PetscReal coordinates[NUM_VERTICE
 /**
  * @brief Computes a cell's geometric Jacobian, its inverse, and determinant.
  *
- * Geometry helper used for point location / degeneracy checks. The FE routines
- * compute their own reference-consistent Jacobian internally from the cell
- * vertex coordinates, so callers do not need to feed this back into them.
+ * Used for point location and degeneracy checks. The FE routines compute their
+ * own Jacobian from the cell vertex coordinates.
  *
  * @param[in,out] cell  Cell whose jacobian/invJacobian/detJacobian are filled.
  *
@@ -158,7 +155,7 @@ PetscErrorCode destroyDenseRows(PetscReal ***M);
 /**
  * @brief Allocates a zeroed basis-value buffer N[d][dof], d in [0,3).
  *
- * @param[in]  numDof  Number of DOFs per cell.
+ * @param[in]  numDof  Number of dofs per cell.
  * @param[out] N       Buffer; release it with destroyBasisValues().
  *
  * @return PetscErrorCode PETSC_SUCCESS on success,
@@ -185,7 +182,7 @@ PetscErrorCode destroyBasisValues(PetscReal ***N);
  * Orientation and the value/curl Piola pullbacks are applied internally, so the
  * returned blocks are physical and ready to insert in DMPlex closure order.
  *
- * @param[in]  fem         Finite-element space descriptor (order, DOF counts).
+ * @param[in]  fem         Finite-element space descriptor (order, dof counts).
  * @param[in]  cell        Cell geometry and conductivity.
  * @param[in]  quadrature  3D quadrature rule.
  * @param[out] Me          Elemental mass matrix (numDofInCell x numDofInCell).
@@ -201,8 +198,8 @@ PetscErrorCode computeElementalMatrices(const FemSpace *fem, const Cell *cell, c
  * @brief Builds the high-order discrete gradient block G_e for one cell (the
  *        curl-kernel operator consumed by PCBDDCSetDiscreteGradient).
  *
- * grad(phi_k) = sum_i G_ik N_i, with rows = Nedelec DOFs and columns = P_order
- * H1 DOFs, both in DMPlex closure order; sparse after thresholding, so K.G = 0.
+ * grad(phi_k) = sum_i G_ik N_i, with rows = Nedelec dofs and columns = P_order
+ * H1 dofs, both in DMPlex closure order; sparse after thresholding, so K.G = 0.
  *
  * @param[in]  fem             FE space descriptor.
  * @param[in]  cell            Cell geometry.
@@ -234,12 +231,12 @@ PetscErrorCode evaluateNedelecBasis(const FemSpace *fem, const Cell *cell, const
 /**
  * @brief Interpolates vector fields onto the Nedelec space of one cell.
  *
- * The coefficient of each DOF is the tangential component of the field at the
- * DOF node (feNedelecGetDofInfo) in the reference cell, with the covariant
+ * The coefficient of each dof is the tangential component of the field at the
+ * dof node (feNedelecGetDofInfo) in the reference cell, with the covariant
  * pullback and the orientation of buildDiscreteGradientMatrix, so
  * interpolating grad(phi_j) gives column j of the discrete gradient block.
  * Fields of polynomial degree <= order - 1 are reproduced exactly. The field
- * is evaluated once per distinct DOF node.
+ * is evaluated once per distinct dof node.
  *
  * @param[in]  fem        Finite-element space descriptor.
  * @param[in]  cell       Cell geometry.

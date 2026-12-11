@@ -37,22 +37,12 @@ static inline PetscScalar iOmegaMu(PetscReal freq) {
 #define FE_NODAL_MAX_ORDER          64 /**< Highest supported order; sizes the 1D factor tables. */
 
 /**
- * @brief Largest DOF counts per cell over the input orders (1 to 6).
- *
- * They size the per-DOF work arrays on the stack; the O(dof^2) gradient work
- * arrays are allocated on the heap to the actual DOF count.
+ * @brief Largest dof counts per cell over the input orders (1 to 6).
  */
-#define FEM_MAX_ND_DOF 216 /**< Nédélec DOFs at order 6: order (order + 2) (order + 3) / 2. */
-#define FEM_MAX_H1_DOF 84  /**< Nodal (H1) DOFs at order 6: (order + 1) (order + 2) (order + 3) / 6. */
+#define FEM_MAX_ND_DOF 216 /**< Nedelec dofs at order 6: order (order + 2) (order + 3) / 2. */
+#define FEM_MAX_H1_DOF 84  /**< Nodal (H1) dofs at order 6: (order + 1) (order + 2) (order + 3) / 6. */
 
-/**
- * @brief Inversion-kernel array caps (compile-time constants).
- *
- * Sized at struct-definition time so they must be compile-time constants.
- * Bump and recompile if a use case exceeds these; setupInversionSources
- * errors when exceeded, and the fixed-materials option array is sized to
- * the cap on read.
- */
+/** @brief Array sizes of the inversion kernels. */
 #define IM_MAX_FIXED_MATERIALS 8  /**< Max number of held-fixed materials. */
 #define IM_MAX_FREQUENCIES     64 /**< Max number of im.mt frequencies. */
 

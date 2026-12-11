@@ -7,8 +7,8 @@
  * Boundary tools. For a given order (argv[1]) checks:
  *   - the 2D triangle rule (createQuadrature2D): weights sum to 1/2,
  *     points inside the unit triangle, exact monomials up to degree 2*order+1;
- *   - setupNedelecGrid on a box mesh: global DOF counts for PETGEM_BC_NATURAL
- *     (all DOFs) and PETGEM_BC_PEC (interior DOFs only);
+ *   - setupNedelecGrid on a box mesh: global dof counts for PETGEM_BC_NATURAL
+ *     (all dofs) and PETGEM_BC_PEC (interior dofs only);
  *   - getBoundaryFaces / computeBoundaryFaceGeometry: face count, total area,
  *     sum of n*area = 0, axis-aligned outward normals on the box planes.
  *
@@ -165,7 +165,7 @@ static void check_grid(PetscInt order, PetgemBoundaryCondition bc, const char *t
   const PetscInt boundary = bnd[0] * pe + bnd[1] * pf;
   const PetscInt expected = (bc == PETGEM_BC_PEC) ? total - boundary : total;
   const PetscInt n        = global_dofs(dm);
-  PT_CHECK(n == expected, "[%s] order=%d: %d global DOFs, expected %d", tag, (int)order, (int)n, (int)expected);
+  PT_CHECK(n == expected, "[%s] order=%d: %d global dofs, expected %d", tag, (int)order, (int)n, (int)expected);
 
   /* Boundary faces */
   IS              faces;

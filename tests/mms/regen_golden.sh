@@ -5,8 +5,7 @@
 #
 # This script regenerates tests/mms/reference/mms_golden.json. It builds the
 # bundle, runs build/mms with a direct LU solve for each order and writes the
-# error norms. Run it only after an intentional change of the discretization
-# and review the new goldens.
+# error norms.
 #
 # Usage (from the repository root):
 #   bash tests/mms/regen_golden.sh [N]

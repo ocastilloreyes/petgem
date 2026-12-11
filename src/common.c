@@ -52,13 +52,7 @@ static int displayWidth(const char *s) {
 /**
  * @brief Prints a horizontal separator line.
  *
- * This function prints a line of length LINE_WIDTH consisting
- * of repeated occurrences of the specified character, followed
- * by a newline. It is typically used to visually separate
- * sections of formatted console output.
- *
- * Output is produced using PETSc parallel printing routines on
- * PETSC_COMM_WORLD.
+ * Prints LINE_WIDTH copies of c on PETSC_COMM_WORLD.
  *
  * @param[in] c  Character used to fill the separator line.
  *
@@ -85,12 +79,7 @@ static PetscErrorCode printSeparator(const char c) {
 /**
  * @brief Prints an empty framed line.
  *
- * This function prints a blank line enclosed by leading and
- * trailing '-' characters, with a total width of LINE_WIDTH.
- * It is intended for spacing within formatted PETGEM output
- * blocks while preserving the visual frame.
- *
- * Output is produced using PETSc parallel printing routines on
+ * A blank line of width LINE_WIDTH enclosed by '-' characters, on
  * PETSC_COMM_WORLD.
  *
  * @return PetscErrorCode PETSC_SUCCESS on success,
@@ -108,14 +97,8 @@ static PetscErrorCode printEmptyLine(void) {
 /**
  * @brief Prints a line of text centered within a fixed-width frame.
  *
- * This function prints the given text centered within a line of
- * width LINE_WIDTH, enclosed by leading and trailing '-' characters.
- * The centering is computed based on the display width of the text
- * (as returned by displayWidth()), allowing correct alignment
- * for multi-byte or wide characters.
- *
- * Output is produced using PETSc parallel printing routines on
- * PETSC_COMM_WORLD.
+ * The text is centered by its display width (displayWidth()) in a line of width
+ * LINE_WIDTH enclosed by '-' characters, on PETSC_COMM_WORLD.
  *
  * @param[in] text  Null-terminated string to be printed centered
  *                  within the formatted line.
@@ -135,18 +118,7 @@ static PetscErrorCode printCenteredText(const char *text) {
  * @brief Prints a formatted timer value in hh:mm:ss.sss format
  *        along with its percentage of the total runtime.
  *
- * This function converts a time interval given in seconds into
- * hours, minutes, and seconds, and prints it together with the
- * percentage that this interval represents relative to a total
- * execution time.
- *
- * The output is formatted as a single line containing a textual
- * label, the elapsed time in hh:mm:ss.sss format, and the
- * corresponding percentage. Printing is performed collectively
- * using PETSc parallel printing routines on PETSC_COMM_WORLD.
- *
- * If the total time is zero or negative, the reported percentage
- * is set to zero to avoid division by zero.
+ * The percentage is 0 when the total time is not positive.
  *
  * @param[in] label  Descriptive label for the timed stage.
  * @param[in] t      Elapsed time for the stage, in seconds.
@@ -160,8 +132,6 @@ static PetscErrorCode printTimerLine(const char *label, PetscLogDouble t, PetscL
   PetscFunctionBeginUser;
 
   /* Variables declaration */
-  /* `%02d` requires `int`; hours/minutes are bounded small (≤ runtime in
-   * hours), so plain int is the natural type. */
   int            hours, minutes;
   PetscLogDouble seconds, percent;
 
@@ -210,9 +180,7 @@ static void formatNow(char *buf, size_t len) {
  * @brief Formats an integer with space-grouped thousands for readable logs.
  *
  * Renders `value` with a space every three digits (e.g. 3738963 -> "3 738 963")
- * into one of a few rotating internal buffers, so several formatted numbers can
- * appear in a single printf argument list (e.g. "M x N"). Presentation only:
- * values below 1000 are rendered unchanged. Not thread-safe (static buffers).
+ * into a rotating internal buffer. Not thread-safe.
  */
 const char *formatGroupedInt(PetscInt value) {
   char *out = nextFormatBuffer();
@@ -246,18 +214,15 @@ const char *formatGroupedInt(PetscInt value) {
 }
 
 /**
- * @brief Formats a real for logs, keeping it visibly a real ("1" -> "1.0").
+ * @brief Formats a real for logs, keeping it visibly a real.
  */
 const char *formatReal(PetscReal value) {
   char *out = nextFormatBuffer();
 
-  /* snprintf, not PetscSNPrintf: PETSc's %g handling renders a whole value as
-   * "1." (bare trailing point). Naming the precision gives plain C behavior,
-   * so 1.0 arrives here as "1". */
+  /* %.6g of plain snprintf prints a whole value without a point */
   snprintf(out, FORMAT_BUF_LEN, "%.6g", (double)value);
 
-  /* Restore the float signal that %g drops. Anything already carrying a point,
-   * an exponent, or being nan/inf is left untouched. */
+  /* Append ".0" to a whole value */
   for (const char *p = out; *p; p++) {
     if (*p == '.' || *p == 'e' || *p == 'E' || *p == 'n' || *p == 'i') return out;
   }
@@ -286,8 +251,7 @@ const char *formatCompactReal(PetscReal value) {
  *
  * Emits a blank line followed by a section title and trailing colon
  * (e.g. "Mesh:" or "Inversion parameters:") using PETSc collective
- * printing. Used as a visual separator between logical groups of
- * runtime information.
+ * printing.
  */
 PetscErrorCode logSection(MPI_Comm comm, const char *title) {
   PetscFunctionBeginUser;
@@ -299,9 +263,7 @@ PetscErrorCode logSection(MPI_Comm comm, const char *title) {
  * @brief Prints a string-valued key/value entry in the PETGEM run report.
  *
  * Formats a report line using the standard PETGEM layout
- * ("   %-24s = %s") so all modules produce aligned output.
- * Intended for textual values such as filenames, modes, states,
- * or descriptive labels.
+ * ("   %-24s = %s").
  */
 PetscErrorCode logKvStr(MPI_Comm comm, const char *key, const char *val) {
   PetscFunctionBeginUser;
@@ -312,10 +274,7 @@ PetscErrorCode logKvStr(MPI_Comm comm, const char *key, const char *val) {
 /**
  * @brief Prints an integer-valued key/value entry in the PETGEM run report.
  *
- * Formats the integer through formatGroupedInt() before printing so
- * large values appear with space-grouped thousands (e.g. 44447 ->
- * "44 447"). Uses the standard PETGEM key/value layout to keep
- * console output aligned and consistent across kernels.
+ * The integer is printed through formatGroupedInt() (e.g. 44447 -> "44 447").
  */
 PetscErrorCode logKvInt(MPI_Comm comm, const char *key, PetscInt val) {
   PetscFunctionBeginUser;
@@ -326,16 +285,10 @@ PetscErrorCode logKvInt(MPI_Comm comm, const char *key, PetscInt val) {
 /**
  * @brief Prints a floating-point key/value entry in the PETGEM run report.
  *
- * Renders the value through formatReal(): whole values print as "1.0" rather
- * than "1". Intended for tolerances, weights, frequencies, physical parameters,
- * and other scalar quantities.
+ * The value is printed through formatReal() (e.g. 1 -> "1.0").
  */
 PetscErrorCode logKvReal(MPI_Comm comm, const char *key, PetscReal val) {
   PetscFunctionBeginUser;
-  /* formatReal, not %g: PETSc's %g renders whole values as "1." (bare trailing
-   * point), and a plain "%.6g" would render them as "1", which reads like a
-   * count. formatReal gives "1.0", keeping reals distinguishable from the
-   * integers that logKvInt prints. */
   PetscCall(PetscPrintf(comm, "   %-*s = %s\n", KEY_WIDTH, key, formatReal(val)));
   PetscFunctionReturn(PETSC_SUCCESS);
 }
@@ -344,13 +297,7 @@ PetscErrorCode logKvReal(MPI_Comm comm, const char *key, PetscReal val) {
  * @brief Prints a formatted key/value entry in the PETGEM run report.
  *
  * Builds the value string from a printf-style format specification and
- * variable argument list, then emits the result using the standard
- * PETGEM key/value layout. Useful when the displayed value combines
- * multiple quantities or requires custom formatting.
- *
- * The formatted value is written into a fixed-size internal stack buffer
- * before printing. Output longer than the buffer capacity is truncated by
- * vsnprintf().
+ * variable argument list. Values longer than the internal buffer are truncated.
  */
 PetscErrorCode logKvf(MPI_Comm comm, const char *key, const char *valfmt, ...) {
   PetscFunctionBeginUser;
@@ -477,15 +424,8 @@ PetscErrorCode printFooter(void) {
 /**
  * @brief Ensures that a directory exists, creating it if necessary.
  *
- * This function checks whether the specified path exists. If the path
- * already exists and refers to a directory, the function returns
- * successfully. If the path exists but is not a directory, an error
- * is raised.
- *
- * If the path does not exist, the function attempts to create the
- * directory with POSIX permissions 0755. Any errors encountered
- * during directory creation are reported using PETSc error handling
- * mechanisms.
+ * The directory is created with permissions 0755. An error is raised when the
+ * path exists and is not a directory.
  */
 PetscErrorCode createDirectory(const char *path) {
 

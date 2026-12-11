@@ -140,12 +140,6 @@ static PetscErrorCode computeImpedance(Vec fields[MT_NUM_POLARIZATIONS][NUM_RECE
 
 /**
  * @brief Reads the MT frequency from the bundle's /mt/freq dataset.
- *
- * @param[in]     params  Parameters (input file).
- * @param[in,out] mtParams      MT settings; frequency is set.
- *
- * @return PetscErrorCode PETSC_SUCCESS on success,
- *         or a PETSc error code otherwise.
  */
 PetscErrorCode loadMtSettings(const PetgemParams *params, MtParams *mtParams) {
   PetscFunctionBeginUser;
@@ -415,7 +409,7 @@ PetscErrorCode solveMt1D(const Mt1DProfile *profile, const MtParams *mtParams, M
     const PetscReal hElem = (profile->z[l + 1] - profile->z[l]) / numElements[l];
     const PetscReal kDiag = 1.0 / (profile->sigma[l] * hElem);
 
-    /* Element matrix A_e = K_e - iωμ M_e of (ρH')' + iωμH = 0 */
+    /* Element matrix A_e = K_e - i omega mu M_e of (rho H')' + i omega mu H = 0 */
     const PetscScalar aDiag = kDiag - iomegamu * (hElem / 3.0);
     const PetscScalar aOff  = -kDiag - iomegamu * (hElem / 6.0);
 
@@ -455,13 +449,6 @@ PetscErrorCode solveMt1D(const Mt1DProfile *profile, const MtParams *mtParams, M
 
 /**
  * @brief Evaluates H(z) by linear interpolation; z is clamped to [z_min, z_max].
- *
- * @param[in]  field  Nodal H(z).
- * @param[in]  z      Height.
- * @param[out] H      H(z).
- *
- * @return PetscErrorCode PETSC_SUCCESS on success,
- *         or a PETSc error code otherwise.
  */
 PetscErrorCode evalMt1DField(const Mt1DField *field, const PetscReal z, PetscScalar *H) {
   PetscFunctionBeginUser;
@@ -494,7 +481,7 @@ PetscErrorCode evalMt1DField(const Mt1DField *field, const PetscReal z, PetscSca
 /**
  * @brief Assembles the MT right-hand side, Eq. (10), for both polarizations.
  *
- * This function integrates -iωμ N_j · (n × Ĥ) over every local boundary face
+ * This function integrates -i omega mu N_j · (n × Ĥ) over every local boundary face
  * except Gamma_6 with the 2D triangle rule, evaluating the basis of the face's
  * support cell at the reference image of each quadrature point. Column 0 holds
  * the x-polarization, Ĥ = (0, H(z), 0); column 1 the y-polarization,
@@ -623,15 +610,6 @@ PetscErrorCode assembleMtBoundaryRhs(const PetscReal frequency, const DM dm, con
 
 /**
  * @brief Prints the "MT" section of the run report.
- *
- * @param[in] comm      Communicator.
- * @param[in] mtParams        MT settings.
- * @param[in] faces     Local boundary faces.
- * @param[in] profile   Layered conductivity of the lateral faces.
- * @param[in] field     Nodal H(z).
- *
- * @return PetscErrorCode PETSC_SUCCESS on success,
- *         or a PETSc error code otherwise.
  */
 PetscErrorCode logMtSetup(MPI_Comm comm, const MtParams *mtParams, IS faces, const Mt1DProfile *profile, const Mt1DField *field) {
   PetscFunctionBeginUser;
@@ -660,7 +638,7 @@ PetscErrorCode logMtSetup(MPI_Comm comm, const MtParams *mtParams, IS faces, con
 /**
  * @brief Computes the MT responses at the receivers and writes them to HDF5.
  *
- * This function interpolates E and H = curl(E)/(iωμ) of both polarizations at
+ * This function interpolates E and H = curl(E)/(i omega mu) of both polarizations at
  * the receivers with the receiver-interpolation operators, solves the 2x2
  * systems of Eq. (A.3) per receiver for the impedance and the tipper, derives
  * the apparent resistivity and phase, and writes everything to a single HDF5
@@ -727,11 +705,6 @@ PetscErrorCode computeMtResponses(const PetgemParams *params, const MtParams *mt
 
 /**
  * @brief Frees an Mt1DProfile.
- *
- * @param[in,out] profile  Profile to free.
- *
- * @return PetscErrorCode PETSC_SUCCESS on success,
- *         or a PETSc error code otherwise.
  */
 PetscErrorCode destroyMt1DProfile(Mt1DProfile *profile) {
   PetscFunctionBeginUser;
@@ -742,11 +715,6 @@ PetscErrorCode destroyMt1DProfile(Mt1DProfile *profile) {
 
 /**
  * @brief Frees an Mt1DField.
- *
- * @param[in,out] field  Field to free.
- *
- * @return PetscErrorCode PETSC_SUCCESS on success,
- *         or a PETSc error code otherwise.
  */
 PetscErrorCode destroyMt1DField(Mt1DField *field) {
   PetscFunctionBeginUser;

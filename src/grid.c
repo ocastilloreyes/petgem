@@ -41,7 +41,7 @@ static PetscInt countOwnedPoints(const PetscInt *globalNumbering, PetscInt pStar
  * The closure order of DMPlex is volume, faces, edges.
  *
  * @param[in]  order  Basis order.
- * @param[out] fem    Dof counts per entity and cell, and the offsets of each
+ * @param[out] fem    Numbers of dofs per entity and cell, and the offsets of each
  *                    entity class.
  */
 static void setupFemSpace(PetscInt order, FemSpace *fem) {
@@ -64,7 +64,7 @@ static void setupFemSpace(PetscInt order, FemSpace *fem) {
  * @brief Attaches a one-field local section to a DM.
  *
  * @param[in] dm           DMPlex mesh.
- * @param[in] numDof       Dofs per point at each depth (vertex, edge, face,
+ * @param[in] numDof       Number of dofs per point at each depth (vertex, edge, face,
  *                         cell).
  * @param[in] constrained  Constrained points, or NULL.
  *
@@ -88,7 +88,7 @@ static PetscErrorCode setLocalSection(DM dm, const PetscInt numDof[4], IS *const
  * @brief Configures a DMPlex object with H(curl) and H1 sections.
  *
  * Marks the outer boundary faces (label "Boundary", value 100), attaches the
- * order-p Nedelec section (boundary DOFs constrained for PETGEM_BC_PEC), clones
+ * order-p Nedelec section (boundary dofs constrained for PETGEM_BC_PEC), clones
  * the DM for the P_order H1 space used by the discrete gradient, and counts the
  * global mesh entities.
  */
@@ -114,7 +114,7 @@ PetscErrorCode setupNedelecGrid(PetscInt order, PetgemBoundaryCondition bc, DM *
   PetscCall(DMPlexLabelComplete(*dm, labelBoundary));
   PetscCall(DMLabelGetStratumIS(labelBoundary, 100, &boundaryIs));
 
-  /* H(curl) section: DOFs per vertex, edge, face, volume */
+  /* H(curl) section: dofs per vertex, edge, face, volume */
   {
     const PetscInt numDof[4] = {0, grid->fem.numDofPerEdge, grid->fem.numDofPerFace, grid->fem.numDofPerVolume};
     PetscCall(setLocalSection(*dm, numDof, bc == PETGEM_BC_PEC ? &boundaryIs : NULL));
@@ -161,18 +161,9 @@ PetscErrorCode destroyGrid(Grid *grid) {
 /**
  * @brief Locates the mesh cell containing a given point (e.g., source or receiver position).
  *
- * This function uses `DMLocatePoints` to determine which DMPlex cell owns the specified
- * point coordinates. It performs a parallel check across all MPI ranks to ensure that
- * the point is contained in at least one process. If the point is not found globally,
- * the function raises a PETSc error.
- *
- * @note The search is performed collectively across all MPI processes. A point
- *       on a face, edge or vertex shared by cells of several processes is
- *       returned only by the lowest rank that locates it; every other process
- *       returns -1.
- * @note A PETSc error is raised if the point is not located on any process.
- * @note This function allocates a temporary Vec for point coordinates and a PetscSF
- *       for the search, both of which are destroyed before returning.
+ * @note Collective. A point on a face, edge or vertex shared by cells of several
+ *       processes is returned only by the lowest rank that locates it; every
+ *       other process returns -1. A point not located on any process is an error.
  */
 PetscErrorCode locatePoint(const DM dm, const PetscReal *position, PetscInt *pointInCell) {
   PetscFunctionBeginUser;
@@ -224,17 +215,7 @@ PetscErrorCode locatePoint(const DM dm, const PetscReal *position, PetscInt *poi
 /**
  * @brief Extracts the coordinates of the vertices of a given cell.
  *
- * This function retrieves the coordinates of all vertices of the specified
- * cell from a DMPlex object and stores them in a user-provided `Cell` struct.
- * It uses `DMPlexGetCellCoordinates` and `DMPlexRestoreCellCoordinates`
- * to access the cell geometry safely.
- *
- * @note The function assumes that each cell has exactly `NUM_VERTICES_PER_CELL` vertices
- *       and each vertex has `NUM_DIMENSIONS` coordinates. If this is not satisfied,
- *       a PETSc error is raised.
- * @note The coordinates are copied as `PetscReal` values into the `cell->coordinates` array.
- * @note Temporary internal arrays returned by `DMPlexGetCellCoordinates` are restored
- *       before the function returns.
+ * Fails unless the cell has NUM_VERTICES_PER_CELL vertices.
  */
 PetscErrorCode extractCellCoordinates(const DM dm, const PetscInt cellId, Cell *cell) {
   PetscFunctionBeginUser;
@@ -262,16 +243,7 @@ PetscErrorCode extractCellCoordinates(const DM dm, const PetscInt cellId, Cell *
 /**
  * @brief Extracts the conductivity components of a given cell.
  *
- * This function retrieves the conductivity values associated with a specific
- * cell from a PETSc Vec defined on a DMPlex object and stores them in a
- * user-provided `Cell` struct. It uses `DMPlexVecGetClosure` and
- * `DMPlexVecRestoreClosure` to access the local cell data safely.
- *
- * @note The function assumes each cell has exactly `NUM_CONDUCTIVITY_COMPONENTS` (3) conductivity values.
- *       If this is not satisfied, a PETSc error is raised.
- * @note The conductivity values are copied as `PetscReal` into `cell->conductivity`.
- * @note Temporary internal arrays returned by `DMPlexVecGetClosure` are restored
- *       before the function returns.
+ * Fails unless the cell has NUM_CONDUCTIVITY_COMPONENTS values.
  */
 PetscErrorCode extractCellConductivity(DM dmConductivity, Vec conductivity, PetscInt cellId, Cell *cell) {
   PetscFunctionBeginUser;
@@ -297,21 +269,8 @@ PetscErrorCode extractCellConductivity(DM dmConductivity, Vec conductivity, Pets
 /**
  * @brief Extracts the material ID of a given cell.
  *
- * This function retrieves the material identifier associated with a specific
- * cell from a PETSc Vec defined on a DMPlex sub-DM (field 1 of the model
- * section, 1 dof per cell) and stores it in a user-provided `Cell` struct.
- * It uses `DMPlexVecGetClosure` and `DMPlexVecRestoreClosure` to access the
- * local cell data safely.
- *
- * The function works in parallel: each MPI rank operates on its local portion
- * of the distributed mesh, and the materialsId Vec is the local vector
- * obtained from the global-to-local scatter performed in loadModelInputs.
- *
- * @note The function assumes each cell has exactly NUM_MATERIALS_ID_COMPONENTS
- *       (1) material ID value. A PETSc error is raised if this is not satisfied.
- * @note The material ID is stored as a floating-point value in the PETSc Vec
- *       (since PETSc scalars are complex); PetscRealPart is used to extract
- *       the real part before casting to PetscInt.
+ * materialsId is the local material-id Vec of loadModelInputs (1 dof per cell).
+ * Fails unless the cell has NUM_MATERIALS_ID_COMPONENTS values.
  */
 PetscErrorCode extractCellMaterialId(DM dmMaterialsId, Vec materialsId, PetscInt cellId, Cell *cell) {
   PetscFunctionBeginUser;
@@ -366,7 +325,7 @@ PetscErrorCode computeCellCentroid(Cell *cell) {
 /**
  * @brief Prints the "Mesh" and "FEM space" sections of the run report.
  *
- * The global DOF count is the size of a global vector of @p dm.
+ * The global dof count is the size of a global vector of @p dm.
  */
 PetscErrorCode logGridSummary(const char *inputFile, const DM dm, const Grid *grid) {
   PetscFunctionBeginUser;
@@ -389,10 +348,10 @@ PetscErrorCode logGridSummary(const char *inputFile, const DM dm, const Grid *gr
 
   PetscCall(logSection(comm, "FEM space"));
   PetscCall(logKvInt(comm, "Basis order", grid->fem.order));
-  PetscCall(logKvf(comm, "DOFs edge / face / int.",
+  PetscCall(logKvf(comm, "Edge / face / int. dofs",
                    "%" PetscInt_FMT " / %" PetscInt_FMT " / %" PetscInt_FMT " (%" PetscInt_FMT " per cell)", grid->fem.numDofPerEdge,
                    grid->fem.numDofPerFace, grid->fem.numDofPerVolume, grid->fem.numDofInCell));
-  PetscCall(logKvInt(comm, "Global DOFs", numDofs));
+  PetscCall(logKvInt(comm, "Global dofs", numDofs));
   PetscCall(logKvStr(comm, "Boundary condition", grid->bc == PETGEM_BC_PEC ? "PEC (n x E = 0)" : "natural"));
 
   PetscFunctionReturn(PETSC_SUCCESS);
