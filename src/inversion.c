@@ -1342,14 +1342,15 @@ static PetscErrorCode runJacobian(InversionContext *c, Vec X, PetscLogDouble t0,
   PetscCall(writeJacobianResults(c, &J, X, sens, dPre, rmsPre, adjointError, imParams->checkSteps, fdError, numSteps,
                                  imParams->posterior ? &post : NULL));
   {
+    typedef char FieldName[32];
     /* Fields of the VTU: rho, sensitivity [, prior_std, posterior_std, mode_i, psf_p], each with _v in VTI */
-    const PetscInt numModes  = imParams->posterior ? imParams->posteriorModes : 0;
-    const PetscInt numPsf    = imParams->posterior ? imParams->numPsfPoints : 0;
-    const PetscInt numVecs   = imParams->posterior ? 4 : 2;
-    const PetscInt numFields = nc * (numVecs + numModes + numPsf);
-    const char    *base[4]   = {"rho", "sensitivity", "prior_std", "posterior_std"};
-    Vec            vecs[4]   = {NULL, sens, NULL, NULL};
-    char (*nameBuf)[32];
+    const PetscInt     numModes  = imParams->posterior ? imParams->posteriorModes : 0;
+    const PetscInt     numPsf    = imParams->posterior ? imParams->numPsfPoints : 0;
+    const PetscInt     numVecs   = imParams->posterior ? 4 : 2;
+    const PetscInt     numFields = nc * (numVecs + numModes + numPsf);
+    const char        *base[4]   = {"rho", "sensitivity", "prior_std", "posterior_std"};
+    Vec                vecs[4]   = {NULL, sens, NULL, NULL};
+    FieldName         *nameBuf;
     const char       **names;
     PetscReal        **fields;
     PetscSection       sec;

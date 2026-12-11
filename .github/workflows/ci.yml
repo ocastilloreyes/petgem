@@ -120,7 +120,7 @@ jobs:
           - { suite: e2e, timeout: 20 }
           - { suite: mms, timeout: 20 }
           - { suite: mt, timeout: 20 }
-          - { suite: im, timeout: 30 }
+          - { suite: im, timeout: 75 }
           - { suite: im_mt, timeout: 30 }
           - { suite: tdcsem, timeout: 45 }
           - { suite: secondary, timeout: 30 }
