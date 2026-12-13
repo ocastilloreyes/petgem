@@ -715,11 +715,12 @@ int main(int argc, char **argv) {
     PetscCall(endHelpRun(&run));
     return 0;
   }
+  PetscCall(logFiles(PETSC_COMM_WORLD, &params));
 
   PetscCall(loadModelInputs(&params, &dm, &conductivity, &materialsId, &receivers));
   PetscCall(loadCsemSources(&params, &sources));
   PetscCall(setupCsemGrid(params.order, &dm, &grid));
-  PetscCall(logGridSummary(params.inputFile, dm, &grid));
+  PetscCall(logGridSummary(dm, &grid, receivers));
   PetscCall(runMmsVerification(&params, dm, &grid, conductivity, sources.freq));
   PetscCall(printFooter());
 

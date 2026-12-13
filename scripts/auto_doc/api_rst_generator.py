@@ -19,6 +19,11 @@ PAGES = [
     ("kernels", "Kernels and runtime",
      "Kernel entry points and the run scaffolding they share.",
      ["kernels.h", "runtime.h"]),
+    ("teams", "Rank teams and task scheduling",
+     "Split of the MPI ranks into teams before PETSc starts, automatic team "
+     "count, socket alignment, and the static or dynamic assignment of "
+     "frequencies or transmitters to the teams.",
+     ["teams.h", "tasks.h"]),
     ("io", "Input, output and common utilities",
      "Common parameters, bundle loading, output paths and provenance, report "
      "printing, constants and version.",
