@@ -16,6 +16,7 @@
 #include "grid.h"
 #include "io.h"
 #include "kernels.h"
+#include "teams.h"
 #include "runtime.h"
 #include "solver.h"
 
@@ -90,6 +91,7 @@ int runCsemForward(int argc, char **argv) {
     PetscCall(endHelpRun(&run));
     return 0;
   }
+  PetscCall(logFiles(comm, &params));
 
   /* Load mesh, conductivity, materials, receivers and sources */
   PetscCall(beginPhase(&run, PHASE_LOAD));
@@ -103,7 +105,7 @@ int runCsemForward(int argc, char **argv) {
   PetscCall(beginPhase(&run, PHASE_GRID));
   PetscCall(setupCsemGrid(params.order, &dm, &grid));
   PetscCall(endPhase(&run, PHASE_GRID));
-  PetscCall(logGridSummary(params.inputFile, dm, &grid));
+  PetscCall(logGridSummary(dm, &grid, receivers));
   PetscCall(logForwardSources(&sources));
 
   /* Assembly */
@@ -121,7 +123,6 @@ int runCsemForward(int argc, char **argv) {
     PetscCall(assembleCsemRhs(sources, dm, &grid, constFactor, &B));
   PetscCall(assembleMaxwellOperator(dm, &grid, conductivity, constFactor, &A, NULL, &G));
   PetscCall(endPhase(&run, PHASE_ASSEMBLY));
-  PetscCall(logAssembly(comm, A, sources.numSources));
   if (secondary) PetscCall(logCsemFormulation(comm, &primary));
 
   /* Solve */
@@ -138,7 +139,6 @@ int runCsemForward(int argc, char **argv) {
     PetscCall(computeCsemResponses(&params, sources, dm, &grid, receivers, X, secondary ? addCsemPrimaryField : NULL, &ctx));
   }
   PetscCall(endPhase(&run, PHASE_OUTPUT));
-  PetscCall(logReceiverOutput(comm, run.outputStage, &params, receivers));
   PetscCall(printForwardSummary(&run));
 
   /* Free memory */
@@ -158,6 +158,5 @@ int runCsemForward(int argc, char **argv) {
   PetscCall(VecDestroy(&receivers));
   PetscCall(destroyCsemSourceSet(&sources));
 
-  PetscCall(PetscFinalize());
-  return 0;
+  return petgemTeamsFinalize();
 }

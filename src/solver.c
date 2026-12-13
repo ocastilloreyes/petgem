@@ -12,6 +12,7 @@
 #include <petscdmplex.h>
 #include <petscksp.h>
 #include <petscsys.h>
+#include <petsctime.h>
 
 /* PETGEM functions */
 #include "assembly.h"
@@ -283,9 +284,10 @@ PetscErrorCode solveMaxwellSystem(const DM dm, const Mat A, const Mat B, const M
   PetscFunctionBeginUser;
 
   /* Variables declaration */
-  KSP      ksp;
-  PetscInt M, N, m, n;
-  VecType  vtype;
+  KSP            ksp;
+  PetscInt       M, N, m, n;
+  VecType        vtype;
+  PetscLogDouble t0, t1, t2;
 
   /* Create KSP object */
   MPI_Comm comm = PetscObjectComm((PetscObject)dm);
@@ -302,11 +304,24 @@ PetscErrorCode solveMaxwellSystem(const DM dm, const Mat A, const Mat B, const M
   PetscCall(MatGetLocalSize(B, &m, &n));
   PetscCall(MatGetVecType(A, &vtype));
   PetscCall(MatCreateDenseFromVecType(comm, vtype, m, n, M, N, m, NULL, X));
+  PetscCall(PetscTime(&t0));
+  PetscCall(KSPSetUp(ksp));
+  PetscCall(PetscTime(&t1));
   PetscCall(KSPMatSolve(ksp, B, *X));
+  PetscCall(PetscTime(&t2));
+  info->numRhs = N;
+  info->tSetup = t1 - t0;
+  info->tSolve = t2 - t1;
 
   PetscCall(KSPGetIterationNumber(ksp, &info->its));
   PetscCall(KSPGetConvergedReason(ksp, &info->reason));
   PetscCall(getSolverName(ksp, info->solver, sizeof(info->solver)));
+  if (info->reason < 0) {
+    char text[256];
+
+    PetscCall(describeKspReason(ksp, text, sizeof(text)));
+    PetscCall(logWarning(comm, "Linear solve failed: %s", text));
+  }
   PetscCall(KSPDestroy(&ksp));
 
   PetscFunctionReturn(PETSC_SUCCESS);
@@ -335,6 +350,49 @@ PetscErrorCode getSolverName(KSP ksp, char name[], size_t len) {
     PetscCall(PetscSNPrintf(name, len, "%s + %s (%s)", ktype ? ktype : "none", ptype ? ptype : "none", pkg));
   else
     PetscCall(PetscSNPrintf(name, len, "%s + %s", ktype ? ktype : "none", ptype ? ptype : "none"));
+
+  PetscFunctionReturn(PETSC_SUCCESS);
+}
+
+/**
+ * @brief Converged reason of a KSP; for KSP_DIVERGED_PC_FAILED also the PC
+ *        failure and, with a MUMPS factorization, INFOG(1) and INFOG(2).
+ */
+PetscErrorCode describeKspReason(KSP ksp, char text[], size_t len) {
+  PetscFunctionBeginUser;
+
+  KSPConvergedReason reason;
+  PCFailedReason     failed;
+  PC                 pc;
+  MatSolverType      pkg = NULL;
+  PetscBool          isfactor;
+  size_t             n;
+
+  PetscCall(KSPGetConvergedReason(ksp, &reason));
+  PetscCall(PetscSNPrintf(text, len, "%s", KSPConvergedReasons[reason]));
+  if (reason != KSP_DIVERGED_PC_FAILED) PetscFunctionReturn(PETSC_SUCCESS);
+  PetscCall(KSPGetPC(ksp, &pc));
+  PetscCall(PCGetFailedReason(pc, &failed));
+  PetscCall(PetscStrlen(text, &n));
+  PetscCall(PetscSNPrintf(text + n, len - n, ", %s", PCFailedReasons[failed]));
+  PetscCall(PetscObjectTypeCompareAny((PetscObject)pc, &isfactor, PCLU, PCCHOLESKY, ""));
+  if (isfactor) PetscCall(PCFactorGetMatSolverType(pc, &pkg));
+#if defined(PETSC_HAVE_MUMPS)
+  {
+    PetscBool ismumps = PETSC_FALSE;
+    Mat       F;
+    PetscInt  infog[2];
+
+    if (pkg) PetscCall(PetscStrcmp(pkg, MATSOLVERMUMPS, &ismumps));
+    if (ismumps) {
+      PetscCall(PCFactorGetMatrix(pc, &F));
+      PetscCall(MatMumpsGetInfog(F, 1, &infog[0]));
+      PetscCall(MatMumpsGetInfog(F, 2, &infog[1]));
+      PetscCall(PetscStrlen(text, &n));
+      PetscCall(PetscSNPrintf(text + n, len - n, ", MUMPS INFOG(1) = %" PetscInt_FMT ", INFOG(2) = %" PetscInt_FMT, infog[0], infog[1]));
+    }
+  }
+#endif
 
   PetscFunctionReturn(PETSC_SUCCESS);
 }

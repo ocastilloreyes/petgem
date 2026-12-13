@@ -56,6 +56,19 @@ PetscErrorCode createDirectory(const char *path);
 PetscErrorCode printTimers(const char *const labels[], const PetscLogDouble times[], PetscInt n);
 
 /**
+ * @brief Prints the "Memory" section: peak resident set size per rank (min
+ *        and max), the largest sum over the ranks of one node, and the sum
+ *        over all ranks.
+ *
+ * Collective on MPI_COMM_WORLD (every rank of every team calls it); rank 0
+ * prints.
+ *
+ * @return PetscErrorCode PETSC_SUCCESS on success,
+ *         or a PETSc error code otherwise.
+ */
+PetscErrorCode printPeakMemory(void);
+
+/**
  * @brief Formats an integer with space-grouped thousands for readable logs.
  *
  * Renders `value` with a space every three digits (e.g. 3738963 -> "3 738 963")
@@ -114,8 +127,9 @@ const char *formatCompactReal(PetscReal value);
  *
  *     "   %-24s = <value>\n"
  *
- * where the value is a string. Only rank 0 of the communicator produces
- * output.
+ * where the value is a string. A value longer than 72 characters is wrapped
+ * after ", " onto lines aligned with the value. Only rank 0 of the
+ * communicator produces output.
  *
  * @param[in] comm  Communicator to print on (rank 0 emits).
  * @param[in] key   Left-hand label (padded to 24 columns).
@@ -172,8 +186,8 @@ PetscErrorCode logKvReal(MPI_Comm comm, const char *key, PetscReal val);
  *
  *     "   %-24s = <value>\n"
  *
- * where the value is generated from a printf-style format string. Only rank 0
- * of the communicator produces output.
+ * where the value is generated from a printf-style format string and wrapped
+ * as in logKvStr(). Only rank 0 of the communicator produces output.
  *
  * @param[in] comm    Communicator to print on (rank 0 emits).
  * @param[in] key     Left-hand label (padded to 24 columns).
@@ -184,43 +198,6 @@ PetscErrorCode logKvReal(MPI_Comm comm, const char *key, PetscReal val);
  *         or a PETSc error code otherwise.
  */
 PetscErrorCode logKvf(MPI_Comm comm, const char *key, const char *valfmt, ...) PETSC_ATTRIBUTE_FORMAT(3, 4);
-
-/**
- * @brief Prints a subsection header inside a section of the run report.
- *
- * Emits:
- *
- *     "   <title>:\n"
- *
- * Only rank 0 of the communicator produces output.
- *
- * @param[in] comm   Communicator to print on (rank 0 emits).
- * @param[in] title  Subsection title.
- *
- * @return PetscErrorCode PETSC_SUCCESS on success,
- *         or a PETSc error code otherwise.
- */
-PetscErrorCode logSubsection(MPI_Comm comm, const char *title);
-
-/**
- * @brief Prints a printf-formatted key-value line of a subsection.
- *
- * Emits:
- *
- *     "     %-22s = <value>\n"
- *
- * The "=" aligns with logKvStr(). Only rank 0 of the communicator produces
- * output.
- *
- * @param[in] comm    Communicator to print on (rank 0 emits).
- * @param[in] key     Left-hand label (padded to 22 columns).
- * @param[in] valfmt  printf-style format string for the value.
- * @param[in] ...     Arguments consumed by valfmt.
- *
- * @return PetscErrorCode PETSC_SUCCESS on success,
- *         or a PETSc error code otherwise.
- */
-PetscErrorCode logSubKvf(MPI_Comm comm, const char *key, const char *valfmt, ...) PETSC_ATTRIBUTE_FORMAT(3, 4);
 
 /**
  * @brief Prints a warning line of the run report.

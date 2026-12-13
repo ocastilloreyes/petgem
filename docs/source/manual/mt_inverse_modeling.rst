@@ -73,8 +73,9 @@ box, for example the padding region. The run log reports both counts.
 
 Kernel options
 --------------
-``im.mt`` takes the common options of :doc:`overview`, the inversion options
-of :doc:`inverse_modeling` (``-im_max_iter``, ``-im_lbfgs_memory``,
+``im.mt`` takes the common options of :doc:`overview`, the teams of
+:doc:`inverse_modeling` (``-petgem_teams``, ``-petgem_team_schedule``), the
+inversion options of :doc:`inverse_modeling` (``-im_max_iter``, ``-im_lbfgs_memory``,
 ``-im_lambda``, ``-im_anisotropy``, ``-im_lambda_anisotropy``, ``-im_gtol``,
 ``-im_rms_tol``, ``-im_rms_rtol``,
 ``-im_rms_stall_window``, ``-im_fixed_materials``,

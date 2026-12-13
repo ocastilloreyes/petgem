@@ -71,7 +71,7 @@ echo "Loading environment from:  ${ENV_FILE}"
 source "${ENV_FILE}"
 
 # Only the input and output paths change with the frequency.
-srun --cpu-bind=core "${EXECUTABLE}" \
+srun --hint=nomultithread "${EXECUTABLE}" \
     -input_filename   "outputs/input_fm_f${FREQ}.h5" \
     -output_dir       "outputs/" \
     -output_filename  "responses_fm_f${FREQ}_p2" \

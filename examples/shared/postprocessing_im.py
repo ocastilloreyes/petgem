@@ -23,7 +23,6 @@ import glob
 import json
 import os
 import sys
-import xml.etree.ElementTree as ET
 import numpy as np
 import h5py
 import matplotlib
@@ -33,6 +32,7 @@ from matplotlib.collections import PolyCollection
 from matplotlib.ticker import FormatStrFormatter, NullFormatter
 
 import plot_style
+from inversion_results import read_vtu_piece
 
 # --- figure format -------------------
 LINE_WIDTH = plot_style.LINE_WIDTH
@@ -93,16 +93,12 @@ def snapshot_iterations(run_dir):
     return sorted(int(os.path.basename(n)[4:8]) for n in names)
 
 
-def _array(da):
-    return np.fromstring(da.text.replace("\n", " "), sep=" ")
-
-
 def load_snapshot(run_dir, it):
     """Cell vertices (n, 4, 3) and resistivity (n) of one snapshot, over all pieces."""
     pieces = sorted(glob.glob(os.path.join(run_dir, "snapshots", f"iter{it:04d}_r*.vtu")))
     verts, rho = [], []
     for fn in pieces:
-        piece = ET.parse(fn).getroot().find(".//Piece")
+        piece, _array = read_vtu_piece(fn)
         pts = _array(piece.find("./Points/DataArray")).reshape(-1, 3)
         conn = [_array(da).astype(int) for da in piece.find("./Cells")
                 if da.get("Name") == "connectivity"][0]

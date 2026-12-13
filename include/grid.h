@@ -117,21 +117,45 @@ PetscErrorCode destroyGrid(Grid *grid);
 /**
  * @brief Prints the "Mesh" and "FEM space" sections of the run report.
  *
- * @param[in] inputFile  Input bundle path.
  * @param[in] dm         DMPlex carrying the H(curl) section.
  * @param[in] grid       Grid filled by setupNedelecGrid().
+ * @param[in] receivers  Serial Vec of 3·N_recv receiver coordinates, or NULL
+ *                       (the receiver count is then not printed).
  *
  * @return PetscErrorCode PETSC_SUCCESS on success,
  *         or a PETSc error code otherwise.
  */
-PetscErrorCode logGridSummary(const char *inputFile, const DM dm, const Grid *grid);
+PetscErrorCode logGridSummary(const DM dm, const Grid *grid, Vec receivers);
+
+/**
+ * @brief Locates the mesh cell of each point, independently of the partition.
+ *
+ * Among the cells that contain a point (several when it lies on a face, edge or
+ * vertex), the selected cell has the lowest centroid, compared by z, then y,
+ * then x. A degenerate cell (|detJ| <= PETSC_SMALL) is selected only when no
+ * other cell contains the point. Collective.
+ *
+ * @param[in]  dm      DMPlex mesh.
+ * @param[in]  points  Serial Vec (PETSC_COMM_SELF) of 3 N reals [x0 y0 z0 x1 ...],
+ *                     the same on every process.
+ * @param[out] cellOf  Local cell of each point on its owner process, -1 elsewhere
+ *                     (N entries).
+ * @param[out] owner   Process that owns the cell of each point; the communicator
+ *                     size when the point is outside the mesh (N entries).
+ *
+ * @return PetscErrorCode PETSC_SUCCESS on success,
+ *         or a PETSc error code otherwise.
+ */
+PetscErrorCode locatePoints(const DM dm, Vec points, PetscInt cellOf[], PetscMPIInt owner[]);
 
 /**
  * @brief Locates the mesh cell containing a given point.
  *
+ * Applies the rule of locatePoints(); a point outside the mesh is an error.
+ *
  * @param[in]  dm           DMPlex mesh.
  * @param[in]  position     Query point coordinates (x, y, z).
- * @param[out] pointInCell  Index of the containing cell on the lowest rank that locates the point, -1 elsewhere.
+ * @param[out] pointInCell  Index of the selected cell on its owner process, -1 elsewhere.
  *
  * @return PetscErrorCode PETSC_SUCCESS on success,
  *         or a PETSc error code otherwise.

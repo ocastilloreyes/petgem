@@ -12,6 +12,7 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <time.h>
@@ -27,6 +28,9 @@
 #define LINE_WIDTH 74
 
 #define KEY_WIDTH 24
+
+/** Widest value of a report line: longer values are wrapped after ", ". */
+#define VALUE_WIDTH 72
 
 #define FORMAT_NUM_BUFS 16
 
@@ -72,24 +76,6 @@ static PetscErrorCode printSeparator(const char c) {
   line[LINE_WIDTH] = '\0'; /* Null terminate */
 
   PetscCall(PetscPrintf(PETSC_COMM_WORLD, "%s\n", line));
-
-  PetscFunctionReturn(PETSC_SUCCESS);
-}
-
-/**
- * @brief Prints an empty framed line.
- *
- * A blank line of width LINE_WIDTH enclosed by '-' characters, on
- * PETSC_COMM_WORLD.
- *
- * @return PetscErrorCode PETSC_SUCCESS on success,
- *         or a PETSc error code otherwise.
- */
-static PetscErrorCode printEmptyLine(void) {
-
-  PetscFunctionBeginUser;
-
-  PetscCall(PetscPrintf(PETSC_COMM_WORLD, "-%*s-\n", LINE_WIDTH - 2, ""));
 
   PetscFunctionReturn(PETSC_SUCCESS);
 }
@@ -174,6 +160,60 @@ static char *nextFormatBuffer(void) {
 static void formatNow(char *buf, size_t len) {
   time_t now = time(NULL);
   strftime(buf, len, "%Y-%m-%d %H:%M:%S", localtime(&now));
+}
+
+/**
+ * @brief Prints one key/value line of the run report; a value wider than
+ *        VALUE_WIDTH is wrapped after ", " onto continuation lines aligned
+ *        with the value.
+ *
+ * @param[in] comm    Communicator (rank 0 prints).
+ * @param[in] indent  Leading spaces.
+ * @param[in] width   Key width.
+ * @param[in] key     Key.
+ * @param[in] val     Value.
+ *
+ * @return PetscErrorCode PETSC_SUCCESS on success,
+ *         or a PETSc error code otherwise.
+ */
+static PetscErrorCode printKv(MPI_Comm comm, int indent, int width, const char *key, const char *val) {
+  PetscFunctionBeginUser;
+  const char *rest  = val;
+  PetscBool   first = PETSC_TRUE;
+
+  do {
+    const char *cut = NULL, *next = NULL;
+    int         len = (int)strlen(rest);
+
+    if (len > VALUE_WIDTH) {
+      for (const char *q = strstr(rest, ", "); q && q - rest + 1 <= VALUE_WIDTH; q = strstr(q + 2, ", ")) cut = q + 1;
+      if (cut) {
+        len  = (int)(cut - rest);
+        next = cut + 1;
+      }
+    }
+    if (first)
+      PetscCall(PetscPrintf(comm, "%*s%-*s = %.*s\n", indent, "", width, key, len, rest));
+    else
+      PetscCall(PetscPrintf(comm, "%*s%.*s\n", indent + width + 3, "", len, rest));
+    first = PETSC_FALSE;
+    rest  = next;
+  } while (rest);
+  PetscFunctionReturn(PETSC_SUCCESS);
+}
+
+/**
+ * @brief Formats a size in bytes as MB or GB.
+ *
+ * @param[in]  bytes  Size.
+ * @param[out] buf    Text.
+ * @param[in]  len    Size of buf.
+ */
+static void formatBytes(double bytes, char *buf, size_t len) {
+  if (bytes >= 1.0e9)
+    snprintf(buf, len, "%.2f GB", bytes / 1.0e9);
+  else
+    snprintf(buf, len, "%.0f MB", bytes / 1.0e6);
 }
 
 /**
@@ -267,7 +307,7 @@ PetscErrorCode logSection(MPI_Comm comm, const char *title) {
  */
 PetscErrorCode logKvStr(MPI_Comm comm, const char *key, const char *val) {
   PetscFunctionBeginUser;
-  PetscCall(PetscPrintf(comm, "   %-*s = %s\n", KEY_WIDTH, key, val));
+  PetscCall(printKv(comm, 3, KEY_WIDTH, key, val));
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
@@ -301,35 +341,12 @@ PetscErrorCode logKvReal(MPI_Comm comm, const char *key, PetscReal val) {
  */
 PetscErrorCode logKvf(MPI_Comm comm, const char *key, const char *valfmt, ...) {
   PetscFunctionBeginUser;
-  char    buf[256];
+  char    buf[1024];
   va_list ap;
   va_start(ap, valfmt);
   vsnprintf(buf, sizeof(buf), valfmt, ap);
   va_end(ap);
-  PetscCall(PetscPrintf(comm, "   %-*s = %s\n", KEY_WIDTH, key, buf));
-  PetscFunctionReturn(PETSC_SUCCESS);
-}
-
-/**
- * @brief Prints a subsection header inside a section of the run report.
- */
-PetscErrorCode logSubsection(MPI_Comm comm, const char *title) {
-  PetscFunctionBeginUser;
-  PetscCall(PetscPrintf(comm, "   %s:\n", title));
-  PetscFunctionReturn(PETSC_SUCCESS);
-}
-
-/**
- * @brief Prints a printf-formatted key-value line of a subsection.
- */
-PetscErrorCode logSubKvf(MPI_Comm comm, const char *key, const char *valfmt, ...) {
-  PetscFunctionBeginUser;
-  char    buf[256];
-  va_list ap;
-  va_start(ap, valfmt);
-  vsnprintf(buf, sizeof(buf), valfmt, ap);
-  va_end(ap);
-  PetscCall(PetscPrintf(comm, "     %-*s = %s\n", KEY_WIDTH - 2, key, buf));
+  PetscCall(printKv(comm, 3, KEY_WIDTH, key, buf));
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
@@ -361,22 +378,16 @@ PetscErrorCode printHeader(const char *kernel) {
   /* Variables declaration */
   MPI_Comm    comm = PETSC_COMM_WORLD;
   char        date[32], petsc[80];
-  PetscMPIInt size;
+  PetscMPIInt size, worldSize;
 
   PetscCall(printSeparator('-'));
-  PetscCall(printEmptyLine());
-  PetscCall(printEmptyLine());
   PetscCall(printCenteredText("PETGEM"));
   PetscCall(printCenteredText("Parallel Edge-element Toolkit for General Electromagnetic Modeling"));
-  PetscCall(printEmptyLine());
   PetscCall(printCenteredText("GitHub repository: github.com/ocastilloreyes/petgem"));
-  PetscCall(printEmptyLine());
   PetscCall(printSeparator('-'));
-  PetscCall(printEmptyLine());
   PetscCall(printCenteredText("Octavio Castillo-Reyes"));
   PetscCall(printCenteredText("Universitat Politècnica de Catalunya (UPC) - 2026"));
   PetscCall(printCenteredText("Barcelona Supercomputing Center (BSC) - 2026"));
-  PetscCall(printEmptyLine());
   PetscCall(printSeparator('-'));
 
   formatNow(date, sizeof(date));
@@ -395,7 +406,11 @@ PetscErrorCode printHeader(const char *kernel) {
     PetscCall(logKvf(comm, "PETGEM version", "%d.%d.%d", VERSION_MAJOR, VERSION_MINOR, VERSION_PATCH));
   }
   PetscCall(logKvStr(comm, "PETSc version", petsc));
-  PetscCall(logKvInt(comm, "MPI ranks", (PetscInt)size));
+  PetscCallMPI(MPI_Comm_size(MPI_COMM_WORLD, &worldSize));
+  if (worldSize == size)
+    PetscCall(logKvInt(comm, "MPI ranks", (PetscInt)size));
+  else
+    PetscCall(logKvf(comm, "MPI ranks", "%d (%d teams x %d)", worldSize, worldSize / size, size));
   PetscCall(logKvStr(comm, "Started", date));
 
   PetscFunctionReturn(PETSC_SUCCESS);
@@ -468,5 +483,42 @@ PetscErrorCode printTimers(const char *const labels[], const PetscLogDouble time
   for (PetscInt i = 0; i < n; i++) PetscCall(printTimerLine(labels[i], times[i], total));
   PetscCall(printTimerLine("Total", total, total));
 
+  PetscFunctionReturn(PETSC_SUCCESS);
+}
+
+/**
+ * @brief Prints the "Memory" section: peak resident set size per rank, per node and in total.
+ *
+ * Collective on MPI_COMM_WORLD; prints on PETSC_COMM_WORLD.
+ */
+PetscErrorCode printPeakMemory(void) {
+  PetscFunctionBeginUser;
+  struct rusage usage;
+  double        rss, range[2], node, nodeMax, total;
+  MPI_Comm      nodeComm;
+  char          lo[32], hi[32], perNode[32], all[32];
+
+  getrusage(RUSAGE_SELF, &usage);
+#if defined(__APPLE__)
+  rss = (double)usage.ru_maxrss;
+#else
+  rss = 1024.0 * (double)usage.ru_maxrss;
+#endif
+  range[0] = -rss;
+  range[1] = rss;
+  PetscCallMPI(MPI_Allreduce(MPI_IN_PLACE, range, 2, MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD));
+  PetscCallMPI(MPI_Allreduce(&rss, &total, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD));
+  PetscCallMPI(MPI_Comm_split_type(MPI_COMM_WORLD, MPI_COMM_TYPE_SHARED, 0, MPI_INFO_NULL, &nodeComm));
+  PetscCallMPI(MPI_Allreduce(&rss, &node, 1, MPI_DOUBLE, MPI_SUM, nodeComm));
+  PetscCallMPI(MPI_Comm_free(&nodeComm));
+  PetscCallMPI(MPI_Allreduce(&node, &nodeMax, 1, MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD));
+  formatBytes(-range[0], lo, sizeof(lo));
+  formatBytes(range[1], hi, sizeof(hi));
+  formatBytes(nodeMax, perNode, sizeof(perNode));
+  formatBytes(total, all, sizeof(all));
+  PetscCall(logSection(PETSC_COMM_WORLD, "Memory (peak resident set size)"));
+  PetscCall(logKvf(PETSC_COMM_WORLD, "Per rank (min / max)", "%s / %s", lo, hi));
+  PetscCall(logKvStr(PETSC_COMM_WORLD, "Per node (max)", perNode));
+  PetscCall(logKvStr(PETSC_COMM_WORLD, "All ranks", all));
   PetscFunctionReturn(PETSC_SUCCESS);
 }

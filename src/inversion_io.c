@@ -9,6 +9,7 @@
  */
 
 /* C libraries */
+#include <stdint.h>
 #include <hdf5.h>
 #include <stdio.h>
 #include <string.h>
@@ -61,10 +62,61 @@ static PetscErrorCode setDataComponents(char *names[], PetscInt n, ImParams *imP
 }
 
 /**
+ * @brief Writes bytes as base64 (RFC 4648, padded).
+ *
+ * @param[in] fp     Output file.
+ * @param[in] data   Bytes.
+ * @param[in] nbytes Byte count.
+ */
+static void writeBase64(FILE *fp, const unsigned char *data, size_t nbytes) {
+  static const char table[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  char              out[4];
+
+  for (size_t i = 0; i < nbytes; i += 3) {
+    const unsigned b0 = data[i];
+    const unsigned b1 = (i + 1 < nbytes) ? data[i + 1] : 0;
+    const unsigned b2 = (i + 2 < nbytes) ? data[i + 2] : 0;
+
+    out[0] = table[b0 >> 2];
+    out[1] = table[((b0 & 0x03) << 4) | (b1 >> 4)];
+    out[2] = (i + 1 < nbytes) ? table[((b1 & 0x0f) << 2) | (b2 >> 6)] : '=';
+    out[3] = (i + 2 < nbytes) ? table[b2 & 0x3f] : '=';
+    fwrite(out, 1, 4, fp);
+  }
+}
+
+/**
+ * @brief Writes one inline binary DataArray: one base64 block of the UInt64 byte count followed by the data.
+ *
+ * @param[in] fp      Output file.
+ * @param[in] attrs   DataArray attributes (type, Name, NumberOfComponents).
+ * @param[in] data    Array bytes (little endian).
+ * @param[in] nbytes  Byte count.
+ *
+ * @return PetscErrorCode PETSC_SUCCESS on success,
+ *         or a PETSc error code otherwise.
+ */
+static PetscErrorCode writeBinaryDataArray(FILE *fp, const char *attrs, const void *data, size_t nbytes) {
+  PetscFunctionBeginUser;
+  const uint64_t header = (uint64_t)nbytes;
+  unsigned char *buf;
+
+  PetscCall(PetscMalloc1(sizeof(header) + nbytes, &buf));
+  PetscCall(PetscMemcpy(buf, &header, sizeof(header)));
+  if (nbytes) PetscCall(PetscMemcpy(buf + sizeof(header), data, nbytes));
+  fprintf(fp, "        <DataArray %s format=\"binary\">\n          ", attrs);
+  writeBase64(fp, buf, sizeof(header) + nbytes);
+  fprintf(fp, "\n        </DataArray>\n");
+  PetscCall(PetscFree(buf));
+  PetscFunctionReturn(PETSC_SUCCESS);
+}
+
+/**
  * @brief Writes this rank's VTU piece: exploded tetrahedra with per-cell fields.
  *
  * Every cell carries its own 4 vertices, so no global point numbering is
- * needed. Ranks without cells write a valid empty piece.
+ * needed. Ranks without cells write a valid empty piece. Arrays are inline
+ * binary (base64, UInt64 header).
  *
  * @param[in] filename   Output .vtu path.
  * @param[in] nCells     Number of owned cells.
@@ -81,37 +133,45 @@ static PetscErrorCode writeVtuPiece(const char *filename, PetscInt nCells, const
   PetscFunctionBeginUser;
   FILE          *fp   = fopen(filename, "w");
   const PetscInt npts = 4 * nCells;
+  int64_t       *ints;
+  uint8_t       *types;
+  double        *reals;
+  char           attrs[256];
 
   PetscCheck(fp, PETSC_COMM_SELF, PETSC_ERR_FILE_OPEN, "writeVtuPiece: cannot open %s", filename);
+  PetscCall(PetscMalloc1(PetscMax(npts, 1), &ints));
+  PetscCall(PetscMalloc1(PetscMax(nCells, 1), &types));
+  PetscCall(PetscMalloc1(PetscMax(3 * npts, 1), &reals));
+
   fprintf(fp, "<?xml version=\"1.0\"?>\n");
-  fprintf(fp, "<VTKFile type=\"UnstructuredGrid\" version=\"0.1\" byte_order=\"LittleEndian\">\n");
+  fprintf(fp, "<VTKFile type=\"UnstructuredGrid\" version=\"1.0\" byte_order=\"LittleEndian\" header_type=\"UInt64\">\n");
   fprintf(fp, "  <UnstructuredGrid>\n");
   fprintf(fp, "    <Piece NumberOfPoints=\"%" PetscInt_FMT "\" NumberOfCells=\"%" PetscInt_FMT "\">\n", npts, nCells);
   fprintf(fp, "      <Points>\n");
-  fprintf(fp, "        <DataArray type=\"Float64\" NumberOfComponents=\"3\" format=\"ascii\">\n");
-  for (PetscInt p = 0; p < npts; p++) {
-    fprintf(fp, "%.9g %.9g %.9g\n", (double)coords[3 * p], (double)coords[3 * p + 1], (double)coords[3 * p + 2]);
-  }
-  fprintf(fp, "        </DataArray>\n      </Points>\n");
+  for (PetscInt i = 0; i < 3 * npts; i++) reals[i] = (double)coords[i];
+  PetscCall(writeBinaryDataArray(fp, "type=\"Float64\" NumberOfComponents=\"3\"", reals, (size_t)(3 * npts) * sizeof(double)));
+  fprintf(fp, "      </Points>\n");
   fprintf(fp, "      <Cells>\n");
-  fprintf(fp, "        <DataArray type=\"Int64\" Name=\"connectivity\" format=\"ascii\">\n");
-  for (PetscInt p = 0; p < npts; p++) fprintf(fp, "%" PetscInt_FMT " ", p);
-  fprintf(fp, "\n        </DataArray>\n");
-  fprintf(fp, "        <DataArray type=\"Int64\" Name=\"offsets\" format=\"ascii\">\n");
-  for (PetscInt c = 1; c <= nCells; c++) fprintf(fp, "%" PetscInt_FMT " ", 4 * c);
-  fprintf(fp, "\n        </DataArray>\n");
-  fprintf(fp, "        <DataArray type=\"UInt8\" Name=\"types\" format=\"ascii\">\n");
-  for (PetscInt c = 0; c < nCells; c++) fprintf(fp, "10 "); /* VTK_TETRA */
-  fprintf(fp, "\n        </DataArray>\n      </Cells>\n");
+  for (PetscInt p = 0; p < npts; p++) ints[p] = (int64_t)p;
+  PetscCall(writeBinaryDataArray(fp, "type=\"Int64\" Name=\"connectivity\"", ints, (size_t)npts * sizeof(int64_t)));
+  for (PetscInt c = 0; c < nCells; c++) ints[c] = (int64_t)(4 * (c + 1));
+  PetscCall(writeBinaryDataArray(fp, "type=\"Int64\" Name=\"offsets\"", ints, (size_t)nCells * sizeof(int64_t)));
+  for (PetscInt c = 0; c < nCells; c++) types[c] = 10; /* VTK_TETRA */
+  PetscCall(writeBinaryDataArray(fp, "type=\"UInt8\" Name=\"types\"", types, (size_t)nCells));
+  fprintf(fp, "      </Cells>\n");
   fprintf(fp, "      <CellData Scalars=\"%s\">\n", names[0]);
   for (PetscInt f = 0; f < numFields; f++) {
-    fprintf(fp, "        <DataArray type=\"Float64\" Name=\"%s\" format=\"ascii\">\n", names[f]);
-    for (PetscInt c = 0; c < nCells; c++) fprintf(fp, "%.9g\n", (double)values[f][c]);
-    fprintf(fp, "        </DataArray>\n");
+    for (PetscInt c = 0; c < nCells; c++) reals[c] = (double)values[f][c];
+    PetscCall(PetscSNPrintf(attrs, sizeof(attrs), "type=\"Float64\" Name=\"%s\"", names[f]));
+    PetscCall(writeBinaryDataArray(fp, attrs, reals, (size_t)nCells * sizeof(double)));
   }
   fprintf(fp, "      </CellData>\n");
   fprintf(fp, "    </Piece>\n  </UnstructuredGrid>\n</VTKFile>\n");
+  PetscCheck(!ferror(fp), PETSC_COMM_SELF, PETSC_ERR_FILE_WRITE, "writeVtuPiece: write error on %s", filename);
   fclose(fp);
+  PetscCall(PetscFree(ints));
+  PetscCall(PetscFree(types));
+  PetscCall(PetscFree(reals));
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
@@ -152,7 +212,7 @@ static PetscErrorCode writePvtuMaster(const char *filename, const char *stem, Pe
 
   PetscCheck(fp, PETSC_COMM_SELF, PETSC_ERR_FILE_OPEN, "writePvtuMaster: cannot open %s", filename);
   fprintf(fp, "<?xml version=\"1.0\"?>\n");
-  fprintf(fp, "<VTKFile type=\"PUnstructuredGrid\" version=\"0.1\" byte_order=\"LittleEndian\">\n");
+  fprintf(fp, "<VTKFile type=\"PUnstructuredGrid\" version=\"1.0\" byte_order=\"LittleEndian\" header_type=\"UInt64\">\n");
   fprintf(fp, "  <PUnstructuredGrid GhostLevel=\"0\">\n");
   fprintf(fp, "    <PPoints>\n");
   fprintf(fp, "      <PDataArray type=\"Float64\" NumberOfComponents=\"3\"/>\n");
@@ -744,9 +804,9 @@ PetscErrorCode destroyInversionSources(ImParams *imParams) {
 /**
  * @brief Prints the "CSEM sources" and "Inversion parameters" sections.
  *
- * When every entry holds the same single record the record is printed once
- * after the list of frequencies; otherwise one table row is printed per entry
- * (frequency and the source-table row of its transmitter). The parameters
+ * When every entry holds the same single record, the list of frequencies and
+ * one source-table row; otherwise one table row per entry (frequency and the
+ * source-table row of its transmitter). The parameters
  * section (logInversionParameters) gets the data components and the error
  * level.
  */
@@ -779,13 +839,8 @@ PetscErrorCode logInversionSummary(const ImParams *imParams) {
       PetscCall(PetscStrlcat(line, formatReal(imParams->imSources[i].freq), sizeof(line)));
     }
     PetscCall(logKvStr(comm, "Frequencies (Hz)", line));
-    PetscCall(logSubsection(comm, "Source 1"));
-    PetscCall(logSubKvf(comm, "Type", "%s", csemSourceTypeNames[s0->type]));
-    PetscCall(logSubKvf(comm, "Current (A)", "%s", formatReal(s0->current)));
-    PetscCall(logSubKvf(comm, s0->type == CSEM_SOURCE_WIRE ? "Center (m)" : "Position (m)", "(%s, %s, %s)", formatReal(s0->position[0]),
-                        formatReal(s0->position[1]), formatReal(s0->position[2])));
-    PetscCall(logSubKvf(comm, s0->type == CSEM_SOURCE_MAGNETIC ? "Area (m^2)" : "Length (m)", "%s", formatReal(s0->length)));
-    PetscCall(logSubKvf(comm, "Dip / azimuth (deg)", "%s / %s", formatReal(s0->dipAngle), formatReal(s0->azimuthAngle)));
+    PetscCall(logCsemSourceTableHeader(comm, ""));
+    PetscCall(logCsemSourceTableRow(comm, "", &imParams->imSources[0].set, 0, 1));
   } else {
     PetscCall(PetscSNPrintf(line, sizeof(line), "%5s %10s  ", "Entry", "Freq (Hz)"));
     PetscCall(logCsemSourceTableHeader(comm, line));
@@ -868,11 +923,6 @@ PetscErrorCode logInversionParameters(const ImParams *imParams, const char *comp
   }
   if (imParams->numFixedMaterials == 0) PetscCall(PetscStrncpy(line, "none", sizeof(line)));
   PetscCall(logKvf(comm, "Fixed materials", "%s (from %s)", line, imParams->fixedMaterialsOrigin));
-  if (imParams->snapshotInterval > 0) {
-    PetscCall(logKvf(comm, "VTU snapshot", "every %s accepted L-BFGS step(s)", formatGroupedInt(imParams->snapshotInterval)));
-  } else {
-    PetscCall(logKvStr(comm, "VTU snapshot", "disabled"));
-  }
   if (imParams->restartFile[0] != '\0') PetscCall(logKvStr(comm, "Starting model", imParams->restartFile));
   if (imParams->gradientCheck) PetscCall(logKvStr(comm, "Gradient check", "on (no inversion)"));
   if (imParams->jacobian)
@@ -958,7 +1008,6 @@ PetscErrorCode loadObservedDataset(const ImParams *imParams, PetscInt numReceive
   PetscFunctionBeginUser;
   MPI_Comm        comm  = PETSC_COMM_WORLD;
   const char     *file  = (imParams->observedFile[0] != '\0') ? imParams->observedFile : imParams->common.inputFile;
-  const char     *where = (strcmp(file, imParams->common.inputFile) == 0) ? "input bundle" : file;
   const PetscBool fm    = (PetscBool)(imParams->observedMode == OBS_FM_NATIVE);
   const PetscInt  block = imParams->numFreqs * numReceivers;
   char            line[256];
@@ -979,8 +1028,6 @@ PetscErrorCode loadObservedDataset(const ImParams *imParams, PetscInt numReceive
 
   PetscCall(logSection(comm, "Observed data"));
   PetscCall(logKvStr(comm, "Datasets", line));
-  PetscCall(logKvStr(comm, "File", where));
-  PetscCall(logKvInt(comm, "Number of frequencies", imParams->numFreqs));
   PetscCall(logKvInt(comm, "Number of receivers", numReceivers));
   PetscFunctionReturn(PETSC_SUCCESS);
 }

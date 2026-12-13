@@ -6,6 +6,7 @@ on 1 and 2 ranks. Both bundles run at 100 kHz (skin depth 1.6 m in the 1 S/m
 cube): at the 2 Hz of the bundle the system amplifies the run-to-run round-off
 of the parallel MUMPS factorization to about 1e-7.
 """
+import re
 import shutil
 
 import numpy as np
@@ -40,7 +41,8 @@ def test_grouped_dipoles_match_single_dipole(fm_csem_binary, grouped_bundle, h5p
         proc = run_kernel(fm_csem_binary, args, nprocs)
         assert proc.returncode == 0, f"fm.csem failed ({label}):\n{proc.stdout[-3000:]}\n{proc.stderr[-3000:]}"
         runs[label] = load_fields(h5py_mod, tmp_path / f"{label}.h5")
-    assert "Source records           = 2 electric dipoles" in proc.stdout and "Records                = 2" in proc.stdout
+    assert "Source records           = 2 electric dipoles" in proc.stdout
+    assert re.search(r"^\s+1  electric dipole\s+2  ", proc.stdout, re.M), "no table row with 2 records"
 
     for comp in FIELD_COMPONENTS:
         ref, got = runs["single"][comp], runs["grouped"][comp]

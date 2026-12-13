@@ -12,6 +12,8 @@ dipole at (0, -4000, 0):
   * model background, a magnetic dipole: the total fields equal those of the
     total-field formulation; the layered background rejects it.
 """
+import re
+
 import numpy as np
 import pytest
 
@@ -72,7 +74,8 @@ def test_grouped_dipoles_layered(fm, h5py_mod):
     _, separate = fm("separate", pair, SECONDARY)
     grouped_rows = [r[:8] + [0, ELECTRIC] for r in pair]
     proc, grouped = fm("grouped", grouped_rows, SECONDARY)
-    assert "Source records           = 2 electric dipoles" in proc.stdout and "Records                = 2" in proc.stdout
+    assert "Source records           = 2 electric dipoles" in proc.stdout
+    assert re.search(r"^\s+1  electric dipole\s+2  ", proc.stdout, re.M), "no table row with 2 records"
     total = {c: fields(h5py_mod, separate, 1)[c] + fields(h5py_mod, separate, 2)[c] for c in FIELD_COMPONENTS}
     err = max_rel(fields(h5py_mod, grouped), total)
     assert max(err.values()) < IDENTITY_RTOL, f"grouped against summed dipoles: {err}"

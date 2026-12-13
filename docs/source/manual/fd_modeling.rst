@@ -12,7 +12,9 @@ Besides the mesh and ``sigmas.txt``, ``preprocess.py -mode fm.csem`` takes:
 
 ``-source_filename``
    The transmitters. All rows must share one frequency. Preprocessing stops
-   otherwise, so a multi-frequency survey needs one bundle per frequency.
+   otherwise, so a multi-frequency survey needs one bundle per frequency;
+   ``scripts/mn5/run_fm_sweep.slurm`` runs the bundles concurrently in one
+   Slurm allocation, ``scripts/generic/run_fm_sweep.sh`` with ``mpirun``.
    Each transmitter is ``freq x y z current length dip azimuth``, in Hz, m,
    A, m and degrees. The frequency can also be given once on the first line,
    followed by 7-field rows (see :doc:`formats`). An optional column

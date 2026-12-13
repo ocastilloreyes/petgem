@@ -17,6 +17,7 @@
 #include "csem.h"
 #include "fem.h"
 #include "grid.h"
+#include "teams.h"
 #include "io.h"
 #include "receiver_interp.h"
 #include "solver.h"
@@ -460,7 +461,12 @@ PetscErrorCode computeTdDcField(TdCharge *charge, Mat Ms, Mat B0, PetscReal s, M
     PetscCall(KSPSolve(charge->ksp, charge->rhs, charge->phi));
     PetscCall(KSPGetIterationNumber(charge->ksp, &its));
     PetscCall(KSPGetConvergedReason(charge->ksp, &reason));
-    PetscCheck(reason > 0, PetscObjectComm((PetscObject)Ms), PETSC_ERR_NOT_CONVERGED, "DC field failed: %s", KSPConvergedReasons[reason]);
+    if (reason < 0) {
+      char text[256];
+
+      PetscCall(describeKspReason(charge->ksp, text, sizeof(text)));
+      SETERRQ(PetscObjectComm((PetscObject)Ms), PETSC_ERR_NOT_CONVERGED, "DC field failed: %s", text);
+    }
     charge->its += its;
     PetscCall(MatDenseGetColumnVecWrite(E, i, &x));
     PetscCall(MatMult(charge->Gi, charge->phi, x));
@@ -577,8 +583,13 @@ PetscErrorCode advanceTdStep(const TdStepper *stepper, Mat Ms, Mat B0, const TdP
   PetscCall(KSPMatSolve(stepper->ksp, R, Enext));
   PetscCall(KSPGetIterationNumber(stepper->ksp, &its));
   PetscCall(KSPGetConvergedReason(stepper->ksp, &reason));
-  PetscCheck(reason > 0, PetscObjectComm((PetscObject)Ms), PETSC_ERR_NOT_CONVERGED, "Time step at t = %g s (dt = %g s) failed: %s",
-             (double)(t + dt), (double)dt, KSPConvergedReasons[reason]);
+  if (reason < 0) {
+    char text[256];
+
+    PetscCall(describeKspReason(stepper->ksp, text, sizeof(text)));
+    SETERRQ(PetscObjectComm((PetscObject)Ms), PETSC_ERR_NOT_CONVERGED, "Time step at t = %g s (dt = %g s) failed: %s", (double)(t + dt),
+            (double)dt, text);
+  }
   stats->its += its;
 
   PetscFunctionReturn(PETSC_SUCCESS);
@@ -699,6 +710,57 @@ PetscErrorCode writeTdOutput(const PetgemParams *params, const CsemSourceSet sou
   }
 
   PetscCall(PetscViewerDestroy(&viewer));
+
+  PetscFunctionReturn(PETSC_SUCCESS);
+}
+
+/**
+ * @brief Gathers the time series of the rank teams on team 0.
+ */
+PetscErrorCode gatherTdOutput(TdOutput *out, PetscInt numSources) {
+  PetscFunctionBeginUser;
+
+  const PetgemTeams *teams = petgemTeams();
+  const PetscInt     block = NUM_RECEIVER_FIELDS * out->numLocal;
+  PetscInt           layout[3], lo[3], hi[3], *perTeam = NULL, start, end, total = 0;
+  PetscMPIInt       *counts = NULL, *displs = NULL, sendCount;
+  PetscScalar       *buf = NULL, *full = NULL;
+
+  if (teams->numTeams == 1) PetscFunctionReturn(PETSC_SUCCESS);
+  PetscCall(VecGetOwnershipRange(out->fields[RECV_EX], &start, &end));
+  layout[0] = out->numTimes, layout[1] = start, layout[2] = end;
+  PetscCallMPI(MPI_Allreduce(layout, lo, 3, MPIU_INT, MPI_MIN, teams->peers));
+  PetscCallMPI(MPI_Allreduce(layout, hi, 3, MPIU_INT, MPI_MAX, teams->peers));
+  PetscCheck(lo[0] == hi[0] && lo[1] == hi[1] && lo[2] == hi[2], PETSC_COMM_SELF, PETSC_ERR_PLIB,
+             "Rank teams differ in time samples (%" PetscInt_FMT "..%" PetscInt_FMT ") or receiver rows", lo[0], hi[0]);
+  PetscCall(PetscMPIIntCast(out->numTimes * out->numSources * block, &sendCount));
+  if (teams->teamId == 0) PetscCall(PetscMalloc3(teams->numTeams, &perTeam, teams->numTeams, &counts, teams->numTeams, &displs));
+  PetscCallMPI(MPI_Gather(&out->numSources, 1, MPIU_INT, perTeam, 1, MPIU_INT, 0, teams->peers));
+  if (teams->teamId == 0) {
+    for (int g = 0; g < teams->numTeams; g++) {
+      PetscCall(PetscMPIIntCast(total * out->numTimes * block, &displs[g]));
+      PetscCall(PetscMPIIntCast(perTeam[g] * out->numTimes * block, &counts[g]));
+      total += perTeam[g];
+    }
+    PetscCheck(total == numSources, PETSC_COMM_SELF, PETSC_ERR_PLIB,
+               "Rank teams hold %" PetscInt_FMT " transmitters, expected %" PetscInt_FMT, total, numSources);
+    PetscCall(PetscMalloc1(numSources * out->numTimes * block, &buf));
+    PetscCall(PetscMalloc1(numSources * out->numTimes * block, &full));
+  }
+  PetscCallMPI(MPI_Gatherv(out->history, sendCount, MPIU_SCALAR, buf, counts, displs, MPIU_SCALAR, 0, teams->peers));
+  if (teams->teamId == 0) {
+    /* buf: [team][time][transmitter of the team][field][receiver] -> full: [time][transmitter][field][receiver] */
+    for (int g = 0, first = 0; g < teams->numTeams; first += (int)perTeam[g], g++) {
+      for (PetscInt j = 0; j < out->numTimes; j++)
+        PetscCall(PetscArraycpy(&full[(j * numSources + first) * block], &buf[displs[g] + j * perTeam[g] * block], perTeam[g] * block));
+    }
+    PetscCall(PetscFree(out->history));
+    out->history    = full;
+    out->numSources = numSources;
+    out->capacity   = out->numTimes;
+    PetscCall(PetscFree(buf));
+    PetscCall(PetscFree3(perTeam, counts, displs));
+  }
 
   PetscFunctionReturn(PETSC_SUCCESS);
 }

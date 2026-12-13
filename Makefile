@@ -129,6 +129,8 @@ endif
 # Source files
 # -----------------------------------------------------------------------------
 SHARED_SRCS := src/common.c \
+               src/teams.c \
+               src/tasks.c \
                src/runtime.c \
                src/io.c \
                src/grid.c \

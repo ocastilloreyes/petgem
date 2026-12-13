@@ -33,6 +33,10 @@ with one frequency in Hz (``#`` comments allowed):
    # Frequency (Hz)
    2.0
 
+A sounding over several frequencies needs one bundle per frequency;
+``scripts/mn5/run_fm_sweep.slurm`` runs the bundles concurrently in one
+Slurm allocation, ``scripts/generic/run_fm_sweep.sh`` with ``mpirun``.
+
 Kernel options
 --------------
 ``fm.mt`` takes the common options of :doc:`overview`. The 1D boundary field

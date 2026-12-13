@@ -15,6 +15,7 @@
 #include "io.h"
 #include "kernels.h"
 #include "mt.h"
+#include "teams.h"
 #include "runtime.h"
 #include "solver.h"
 
@@ -79,6 +80,7 @@ int runMtForward(int argc, char **argv) {
     PetscCall(endHelpRun(&run));
     return 0;
   }
+  PetscCall(logFiles(comm, &params));
 
   /* Load mesh, conductivity, materials, receivers and frequency */
   PetscCall(beginPhase(&run, PHASE_LOAD));
@@ -92,7 +94,7 @@ int runMtForward(int argc, char **argv) {
   PetscCall(getBoundaryFaces(dm, &faces));
   PetscCall(classifyMtBoxFaces(dm, faces, &tags));
   PetscCall(endPhase(&run, PHASE_GRID));
-  PetscCall(logGridSummary(params.inputFile, dm, &grid));
+  PetscCall(logGridSummary(dm, &grid, receivers));
 
   /* 1D boundary field, boundary right-hand side and operator */
   constFactor = iOmegaMu(mtParams.frequency);
@@ -103,7 +105,6 @@ int runMtForward(int argc, char **argv) {
   PetscCall(assembleMaxwellOperator(dm, &grid, conductivity, constFactor, &A, NULL, &G));
   PetscCall(endPhase(&run, PHASE_ASSEMBLY));
   PetscCall(logMtSetup(comm, &mtParams, faces, &profile, &field));
-  PetscCall(logAssembly(comm, A, MT_NUM_POLARIZATIONS));
 
   /* Solve */
   PetscCall(beginPhase(&run, PHASE_SOLVE));
@@ -115,7 +116,6 @@ int runMtForward(int argc, char **argv) {
   PetscCall(beginPhase(&run, PHASE_OUTPUT));
   PetscCall(computeMtResponses(&params, &mtParams, dm, &grid, receivers, X));
   PetscCall(endPhase(&run, PHASE_OUTPUT));
-  PetscCall(logReceiverOutput(comm, run.outputStage, &params, receivers));
   PetscCall(printForwardSummary(&run));
 
   /* Free memory */
@@ -133,6 +133,5 @@ int runMtForward(int argc, char **argv) {
   PetscCall(MatDestroy(&X));
   PetscCall(VecDestroy(&receivers));
 
-  PetscCall(PetscFinalize());
-  return 0;
+  return petgemTeamsFinalize();
 }

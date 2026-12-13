@@ -106,9 +106,11 @@ version.
 
 Run report
 ----------
-Every kernel prints the same report on rank 0: one section per stage, one
-``key = value`` line per item, units in parentheses in the key, and
-``WARNING:`` lines for conditions that do not stop the run.
+Every kernel prints the same report on rank 0, in the order of the run: one
+section per stage, one ``key = value`` line per item, units in parentheses in
+the key, and ``WARNING:`` lines for conditions that do not stop the run. A
+value longer than 72 characters continues on the next lines, split after a
+comma.
 
 .. list-table::
    :header-rows: 1
@@ -117,39 +119,51 @@ Every kernel prints the same report on rank 0: one section per stage, one
    * - Section
      - Content
    * - ``Run``
-     - Kernel, PETGEM and PETSc versions, MPI ranks, start time
+     - Kernel, PETGEM and PETSc versions, MPI ranks (and teams), start time;
+       with ``-petgem_teams auto``, the team count and its reason
+   * - ``Files``
+     - Input bundle and output file; inversion kernels: external observed
+       data, VTU snapshot directory and interval, sensitivity VTU
    * - ``Mesh``, ``FEM space``
-     - Input file, number of vertices, edges, faces and cells; basis order,
+     - Number of vertices, edges, faces, cells and receivers; basis order,
        dofs per edge / face / cell interior and per cell, global dofs,
        boundary condition
    * - ``CSEM sources``
      - Frequency (``fm.csem``) or entries and frequencies (``im.csem``),
-       number of sources, records by kind, then one block per source (its
-       record, or the number of records, summed length and extent of a
-       grouped source). Beyond 8 sources, and for grouped ``im.csem``
-       entries, one table row per source: type, records, center of the
-       record positions, current, summed length (area for magnetic dipoles)
+       number of sources, records by kind, then one table row per source:
+       type, records, center of the record positions, current, summed length
+       (area for magnetic dipoles), dip and azimuth of a single record
    * - ``MT``, ``MT frequencies``
-     - Frequencies, polarizations, boundary faces and the 1D boundary profile
+     - Frequencies, polarizations, boundary faces and the 1D boundary profile;
+       ``im.mt``: cells held fixed
    * - ``Time stepping``, ``Time steps``
      - ``fm.tdcsem``: scheme, waveform, step control, one row per block of
        steps
    * - ``Inversion parameters``, ``Observed data``
-     - Inversion kernels: stopping tests, data components, errors, fixed
-       materials; observed datasets, number of frequencies and receivers
-   * - ``Assembly``, ``CSEM formulation``
-     - Matrix type and right-hand sides; with ``-csem_formulation secondary``
-       the background, the anomalous cells and the primary-field time
+     - Inversion kernels: stopping tests, data components, error level or
+       floors, fixed materials; observed datasets, receivers, the rule of the
+       standard errors and the number of data fitted per component (missing
+       values excluded)
+   * - ``CSEM formulation``
+     - With ``-csem_formulation secondary``: the background, the anomalous
+       cells and the primary-field time
    * - ``L-BFGS optimization``, ``Gradient check``
-     - Inversion kernels: one row per accepted step, exit reason; or the
+     - Inversion kernels: one row per accepted step, the stopping test,
+       iterations, evaluations and the RMS of the predicted data; or the
        gradient-check tables
+   * - ``Teams``
+     - With ``-petgem_teams``: teams, tasks, schedule and task time per team
    * - ``Solve``
      - ``<ksp> + <pc>`` with the factorization package in parentheses (e.g.
-       ``preonly + lu (mumps)``, ``gmres + bddc``), KSP iterations and
-       status; the number of linear solves of an inversion
-   * - Output section, ``Timers``
-     - Number of receivers and output file; wall time of each stage
-       (hh:mm:ss.sss) and its share of the total
+       ``preonly + lu (mumps)``, ``gmres + bddc``), right-hand sides, setup
+       (factorization or preconditioner) and solve times, KSP iterations and
+       status; the number of linear solves and operator setups of an
+       inversion
+   * - ``Timers``
+     - Wall time of each stage (hh:mm:ss.sss) and its share of the total
+   * - ``Memory``
+     - Peak resident set size per rank (minimum and maximum), the largest sum
+       over the ranks of one node, and the sum over all ranks
 
 Polynomial order
 ----------------

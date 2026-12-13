@@ -58,7 +58,11 @@ position:
 
 Receiver responses are obtained by interpolating the solution :math:`e` at the
 receiver positions. The magnetic components are recovered from
-:math:`\nabla \times E`. The system is solved with PETSc (see :doc:`solver`).
+:math:`\nabla \times E`. A source or receiver on a face, edge or vertex
+belongs to the cell with the lowest centroid among the cells that contain
+it, compared by :math:`z`, then :math:`y`, then :math:`x` (the lower side of
+a horizontal interface). The choice does not depend on the number of
+processes. The system is solved with PETSc (see :doc:`solver`).
 
 Secondary-field formulation
 ***************************

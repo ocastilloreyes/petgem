@@ -53,7 +53,8 @@ typedef struct {
  * @brief Builds the receiver-interpolation matrices.
  *
  * Assembles the Q operators on the same DM as the H(curl) solution vector.
- * Q->cellCentroids records the cell of each receiver.
+ * Q->cellCentroids records the cell of each receiver. A receiver outside
+ * the mesh gets a zero row and a warning.
  *
  * @param[in]  receivers  Serial Vec (PETSC_COMM_SELF) of 3·N_recv reals,
  *                        laid out [x0 y0 z0 x1 y1 z1 ...]; produced by

@@ -10,15 +10,18 @@ C harnesses link against the production sources and the end-to-end tests drive t
 | 3 | Element matrices | 1-6 | C harness `test_elements.c` |
 | 4 | Global assembly | 1-3 | `fm.csem` on `examples/fm_csem_unit_cube` (assembly only) |
 | 5 | Basic physics | 1-3 | `fm.csem` on `examples/fm_csem_unit_cube`, direct LU vs goldens |
+| 5 | Frequency sweep without Slurm | 1 | `scripts/generic/run_fm_sweep.sh`: three unit-cube bundles, 2 at a time, identical responses; a missing bundle fails only its run |
 | 6 | Order of accuracy (MMS) | 1, 3, 6 | `build/mms` (`make mms`) vs golden errors |
 | MT | Boundary tools, 1D field, boundary RHS | 1-6 | C harnesses `test_boundary.c`, `test_mt1d.c`, `test_mt_rhs.c` |
 | CSEM | Dipole fields in a layered VTI medium | - | C harness `test_csem_layered.c` vs empymod and the whole space |
 | CSEM | Formulation options, background model input | - | C harness `test_csem_background.c`; `unit/test_background_io.py` |
 | CSEM | Primary field, secondary right-hand side, receivers on interfaces | 1-3 | C harness `test_csem_primary.c` on 1 and 3 ranks |
 | IM | Neighbor smoother: transpose (dot-product identity), fixed cells, two values per cell, explicit S^2 matrix | - | C harness `test_smoother.c` on 1 and 3 ranks |
+| Teams | Request (N, auto), auto rule, split into teams, cell star forest, shared task counter; frequency tasks, LPT assignment and reassignment | - | C harnesses `test_teams.c` (3 and 4 ranks), `test_tasks.c` |
 | CSEM | Response readers, total and secondary fields | - | `unit/test_responses_io.py` |
 | MT | Half-space | 2 | `fm.mt` on 1 and 3 ranks |
 | TD-CSEM | Half-space step-on | 1-2 | `fm.tdcsem` vs empymod (order 2); 1 and 3 ranks (order 1) |
+| TD-CSEM | Teams | 1 | Three transmitters on 2 and 3 teams and auto vs one team (1e-10); more teams than transmitters stops |
 | IM | Reduced im_csem_block inversion | 1 | `im.csem`, 2 L-BFGS iterations vs `im/reference/im_golden.json` (rtol 1e-8) |
 | IM | Data components | 1 | `im.csem -im_gradient_check` on Hy and Ex+Zxy (central differences, error ~ eps²); 1 L-BFGS iteration on Zxy |
 | IM | Entries and data misfit | 1 | Two transmitters per frequency (2x derivatives, same operator setups); `-im_huber` gradient check, L2 RMS; `/observed/Ex_error` weights; `-im_restart` on 3 ranks |
@@ -26,6 +29,7 @@ C harnesses link against the production sources and the end-to-end tests drive t
 | IM | VTI model | 1 | `-im_anisotropy vti` from rho_v = 2 rho_h: data-misfit and objective gradient checks with `-im_lambda_anisotropy`; 2 preconditioned L-BFGS iterations, fixed cells and sigma_x = sigma_y kept; `-im_restart` on 3 ranks; isotropic run on the anisotropic model stops |
 | IM | Jacobian | 1 | `im.csem -im_jacobian` on Ex+Zxy: 2 adjoint solves per receiver and frequency, J vs the adjoint gradient of a probe (1e-10) and J v vs central differences of the data; sensitivity 0 only at fixed cells; `-im_posterior` (rank 32) posterior std at most the prior one |
 | IM MT | Layered earth, analytic 1D response | 1-2 | `im.mt` predictions vs the 1D impedance (order 2); `-im_gradient_check` on Z and T (2 ranks), Zxy+T (3 ranks) and Zxy+Zyx in VTI; objective gradient check; `-im_huber` gradient check; 1 L-BFGS iteration; `/hessian_diagonal` (64 probes) vs central differences at two cells; `-im_jacobian` checks on Z (2 solves per site), Z+T (3, 3 ranks) and VTI, J of 1 and 3 ranks, memory limit; `-im_posterior_check` (randomized vs dense eigendecomposition) on Z at the default and full rank and in VTI, posterior of 1 and 3 ranks, input errors stop before the solves |
+| IM | Teams | 1 | `-petgem_teams` 2 and 3, static and dynamic schedule: L-BFGS (CSEM, MT with an idle team), probes (isotropic, VTI), gradient check and Jacobian vs one team; auto (2 teams on 4 ranks, 1 team on 3 ranks or with -petgem_team_min_ranks 3) vs one team and its errors; fm.csem with 2 teams stops |
 | Secondary | Secondary-field formulation | 1 | `fm.csem` and `im.csem` on `examples/im_csem_block`, model and layered backgrounds against the total field; Jacobian check with the model background, sensitivity equal to the total field |
 
 Orders 1, 2 and 3 exercise every dof class (edge, face, interior).
@@ -51,7 +55,7 @@ tests/
 ├── im_mt/                 MT inversion on a layered earth: mesh.geo, inputs, make_case.py (retag, 1D data), build_bundle.sh
 ├── secondary/             secondary-field formulation on im_csem_block: background models, build_bundle.sh
 ├── tdcsem/                TD-CSEM half-space: mesh.geo, inputs, build_bundle.sh, make_reference.py,
-│                          reference/empymod_golden.json
+│                          reference/empymod_golden.json, teams
 └── extrae/                Extrae trace configuration
 ```
 
@@ -145,6 +149,9 @@ PETGEM_FM_CSEM=build/fm.csem PETGEM_IM_CSEM=build/im.csem pytest tests/secondary
 
 pytest                                              # everything available
 ```
+
+Serial runs start the binary directly. Set `PETGEM_SERIAL_MPIRUN=1` to start
+them with `mpirun -n 1` where MPI singletons fail, e.g. inside a batch job.
 
 Tests whose toolchain, binary or bundle is missing are skipped.
 

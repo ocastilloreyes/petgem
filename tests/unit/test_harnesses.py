@@ -24,6 +24,13 @@
                              applyGraphSmoothingTranspose and createSmoothingMatrix:
                              dot-product identity, fixed cells, two values per
                              cell, explicit S^2 matrix
+    teams     test_teams     petgemTeamsSplit / petgemTeamsRequested: team
+                             sizes, ids, leaders, peers, rejected counts,
+                             command line and PETGEM_TEAMS;
+                             petgemTeamsCreateCellSf broadcast and sum;
+                             petgemCounter* values over rounds
+    tasks     test_tasks     petgemTasks*: tasks per frequency, LPT owners,
+                             reassignment threshold
 
 Each harness prints "<n> failures" and exits non-zero on failure.
 """
@@ -43,6 +50,8 @@ CASES = [
     ("test_csem_background", [1], [1]),
     ("test_csem_primary", PIPELINE_ORDERS, [1, 3]),
     ("test_smoother", [1], [1, 3]),
+    ("test_teams",   [1], [1, 3, 4]),
+    ("test_tasks",    [1], [1]),
 ]
 
 PARAMS = [pytest.param(name, order, nprocs, id=f"{name}-p{order}-np{nprocs}")

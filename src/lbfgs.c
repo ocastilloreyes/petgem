@@ -293,7 +293,6 @@ static PetscErrorCode logExit(MPI_Comm comm, const LbfgsOptions *opts, const Lbf
     break;
   }
   PetscCall(PetscPrintf(comm, "\n"));
-  PetscCall(logKvStr(comm, "Exit reason", LbfgsReasons[result->reason]));
   PetscCall(logKvStr(comm, "Stopping test", detail));
   PetscCall(logKvInt(comm, "Iterations", result->numIters));
   PetscCall(logKvInt(comm, "Evaluations", result->numEvals));

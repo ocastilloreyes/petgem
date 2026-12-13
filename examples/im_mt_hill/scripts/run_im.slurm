@@ -72,6 +72,6 @@ echo "Loading environment from:  ${ENV_FILE}"
 source "${ENV_FILE}"
 
 # shellcheck disable=SC2086
-srun --cpu-bind=core "${EXECUTABLE}" -options_file configs/params_im.txt \
+srun --hint=nomultithread "${EXECUTABLE}" -options_file configs/params_im.txt \
     -options_file "configs/params_im_${STAGE}.txt" \
     -options_file configs/solver_mumps.txt ${EXTRA:-}

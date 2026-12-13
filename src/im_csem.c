@@ -15,6 +15,7 @@
 #include "inversion.h"
 #include "io.h"
 #include "kernels.h"
+#include "teams.h"
 #include "runtime.h"
 
 static char imHelp[] = "================================================================\n\
@@ -35,6 +36,8 @@ REQUIRED\n\
 \n\
 OPTIONAL  (inversion control; defaults in brackets)\n\
   -order <1..6>              Override bundle basis order.\n\
+  -petgem_teams <G|auto>     Rank teams (PETGEM_TEAMS)        [1]\n\
+  -petgem_team_min_ranks <n> Min ranks per team with auto     [1]\n\
   -im_max_iter <n>           Max L-BFGS iterations            [80]\n\
   -im_lbfgs_memory <m>       L-BFGS history depth M            [5]\n\
   -im_lambda <r>             Tikhonov regularization weight  [0.1]\n\
@@ -106,11 +109,9 @@ int runCsemInverse(int argc, char **argv) {
   PetscBool      secondary;
   Grid           grid;
   InversionStats stats;
-  MPI_Comm       comm;
 
   PetscFunctionBeginUser;
   PetscCall(beginKernelRun(&argc, &argv, imHelp, "im.csem", "Field interpolation", &run));
-  comm = PETSC_COMM_WORLD;
 
   /* Parse user parameters */
   PetscCall(beginPhase(&run, PHASE_PARSE));
@@ -122,6 +123,7 @@ int runCsemInverse(int argc, char **argv) {
     PetscCall(endHelpRun(&run));
     return 0;
   }
+  PetscCall(logInversionFiles(&imParams));
 
   /* Case defaults stored in the bundle (error level, fixed materials); CLI values win */
   PetscCall(beginPhase(&run, PHASE_PARSE));
@@ -140,7 +142,7 @@ int runCsemInverse(int argc, char **argv) {
   PetscCall(beginPhase(&run, PHASE_GRID));
   PetscCall(setupCsemGrid(imParams.common.order, &dm, &grid));
   PetscCall(endPhase(&run, PHASE_GRID));
-  PetscCall(logGridSummary(imParams.common.inputFile, dm, &grid));
+  PetscCall(logGridSummary(dm, &grid, NULL));
   PetscCall(logInversionSummary(&imParams));
 
   /* L-BFGS inversion */
@@ -148,57 +150,7 @@ int runCsemInverse(int argc, char **argv) {
   PetscCall(runCsemInversion(&imParams, dm, &grid, conductivity, materialsId, receivers, secondary ? &background : NULL, &stats));
   PetscCall(endPhase(&run, PHASE_SOLVE));
 
-  {
-    char outFile[PETSC_MAX_PATH_LEN];
-    PetscCall(buildOutputPath(&imParams.common, ".h5", outFile, sizeof(outFile)));
-    PetscCall(logSection(comm, "Solve"));
-    PetscCall(logKvStr(comm, "Solver", stats.solver));
-    PetscCall(logKvf(comm, "Linear solves", "%s (forward + adjoint)", formatGroupedInt(stats.numSolves)));
-    PetscCall(logKvStr(comm, "Operator setups", formatGroupedInt(stats.numOperators)));
-    if (stats.numPrecond > 0)
-      PetscCall(
-          logKvf(comm, "L-BFGS H0 solves", "%s (%" PetscInt_FMT " estimates)", formatGroupedInt(stats.numPrecondSolves), stats.numPrecond));
-    PetscCall(logKvStr(comm, "Status", stats.failReason == 0 ? "converged" : KSPConvergedReasons[stats.failReason]));
-    PetscCall(logSection(comm, "Inversion output"));
-    PetscCall(logKvStr(comm, "Output file", outFile));
-    if (imParams.gradientCheck) {
-      PetscCall(logKvStr(comm, "Datasets written", "gradient_check_eps, gradient_check_fd, gradient_check_adjoint"));
-    } else if (imParams.jacobian) {
-      char datasets[512] = "conductivity, log_perturbation, sensitivity";
-      char vtu[PETSC_MAX_PATH_LEN];
-      for (PetscInt i = 0; i < imParams.numComponents; i++) {
-        PetscCall(PetscStrlcat(datasets, ", predicted_", sizeof(datasets)));
-        PetscCall(PetscStrlcat(datasets, imDataComponentNames[imParams.components[i]], sizeof(datasets)));
-      }
-      if (imParams.jacobianCheck) PetscCall(PetscStrlcat(datasets, ", jacobian_check_eps, jacobian_check_fd_error", sizeof(datasets)));
-      if (imParams.jacobianWrite) PetscCall(PetscStrlcat(datasets, ", jacobian", sizeof(datasets)));
-      if (imParams.posterior) {
-        PetscCall(PetscStrlcat(datasets, ", prior_std, posterior_std, posterior_eigenvalues", sizeof(datasets)));
-        if (imParams.posteriorModes > 0) PetscCall(PetscStrlcat(datasets, ", posterior_modes", sizeof(datasets)));
-        if (imParams.numPsfPoints > 0)
-          PetscCall(PetscStrlcat(datasets, ", posterior_psf, posterior_psf_points, posterior_psf_cells", sizeof(datasets)));
-      }
-      PetscCall(logKvStr(comm, "Datasets written", datasets));
-      PetscCall(PetscSNPrintf(vtu, sizeof(vtu), "%s_sensitivity.pvtu", imParams.common.outputFilename));
-      PetscCall(logKvStr(comm, "Sensitivity VTU", vtu));
-    } else {
-      char datasets[256] = "conductivity, log_perturbation";
-      if (stats.numPrecond > 0) PetscCall(PetscStrlcat(datasets, ", hessian_diagonal", sizeof(datasets)));
-      PetscCall(PetscStrlcat(datasets, ", rms_history, grad_norm_history", sizeof(datasets)));
-      for (PetscInt i = 0; i < imParams.numComponents; i++) {
-        PetscCall(PetscStrlcat(datasets, ", predicted_", sizeof(datasets)));
-        PetscCall(PetscStrlcat(datasets, imDataComponentNames[imParams.components[i]], sizeof(datasets)));
-      }
-      PetscCall(logKvStr(comm, "Datasets written", datasets));
-      PetscCall(logKvInt(comm, "VTU snapshots", stats.numSnapshots));
-    }
-  }
-  {
-    const char *const labels[] = {
-        "Load + grid", "Setup", "Assembly", "Linear solve", imParams.jacobian ? "Jacobian products" : "Gradient + L-BFGS", "Output"};
-    const PetscLogDouble times[] = {setupTime(&run), stats.tSetup, stats.tAssembly, stats.tSolver, stats.tGradient, stats.tOutput};
-    PetscCall(printRunSummary(labels, times, 6));
-  }
+  PetscCall(printInversionSummary(&run, &imParams, &stats, "forward + adjoint"));
 
   /* Free memory */
   if (secondary) PetscCall(destroyCsemBackground(&background));
@@ -209,6 +161,5 @@ int runCsemInverse(int argc, char **argv) {
   PetscCall(VecDestroy(&materialsId));
   PetscCall(VecDestroy(&receivers));
 
-  PetscCall(PetscFinalize());
-  return 0;
+  return petgemTeamsFinalize();
 }

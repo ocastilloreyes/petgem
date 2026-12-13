@@ -84,6 +84,15 @@ Kernel options
 - ``-tdcsem_dc_ksp_*``, ``-tdcsem_dc_pc_*`` - solver of the DC field of a
   step-off (see :doc:`method`). Default: MUMPS Cholesky
   (``preonly``, ``cholesky``).
+- ``-petgem_teams <G|auto>`` - splits the ranks into G teams (command line or
+  ``PETGEM_TEAMS``, see :doc:`inverse_modeling`). Each team loads the mesh,
+  factorizes its own operators and steps a contiguous block of the
+  transmitters. The doubling trial uses the norm over all transmitters, so
+  every team keeps the same time steps; team 0 gathers the time series and
+  writes the output. Each team repeats the factorizations on fewer ranks:
+  teams pay off when the solves of many transmitters dominate. G must not
+  exceed the number of transmitters; ``auto`` takes the largest divisor of
+  the ranks that does not (with ``-petgem_team_min_ranks``). Default: 1.
 
 The time step is not doubled before the last waveform sample. The operator of
 each time step size is set up once (one factorization with a direct solver)

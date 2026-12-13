@@ -302,10 +302,12 @@ PetscErrorCode checkJacobianMemory(InversionContext *c, PetscInt *numData, Petsc
  * with c_jb the coefficients of the adjoint source of datum j in the basis,
  * and d / d log(rho) = -sigma d / d sigma. Fails before the solves when the
  * estimated memory of a rank exceeds -im_jacobian_memory (checkJacobianMemory).
- * The forward solutions also give the predicted data and their RMS.
+ * The forward solutions also give the predicted data and their RMS. With
+ * teams, each team computes the columns of its tasks and the columns
+ * of every team are added to T and the predicted data of team 0.
  *
  * @param[in,out] c     Inversion context (conductivity holds the model).
- * @param[out]    J     The Jacobian (destroyJacobian frees it).
+ * @param[out]    J     The Jacobian (destroyJacobian frees it); complete in team 0.
  * @param[out]    dPre  Predicted data, numComponents x numFreqs x numReceivers, on rank 0 (NULL elsewhere; caller frees).
  * @param[out]    rms   Data RMS of dPre.
  *
@@ -366,6 +368,62 @@ PetscErrorCode logJacobian(const InversionContext *c, const ImJacobian *J);
  *         or a PETSc error code otherwise.
  */
 PetscErrorCode allreduceIdentical(void *buf, PetscInt count, MPI_Datatype type, MPI_Comm comm);
+
+/**
+ * @brief Sums real values over the teams (peers communicator of teams.h); no-op with one team.
+ *
+ * Defined in src/inversion.c. Collective on the peers communicator.
+ *
+ * @param[in,out] v  Values of this team on input, sums over the teams on output.
+ * @param[in]     n  Number of values.
+ *
+ * @return PetscErrorCode PETSC_SUCCESS on success,
+ *         or a PETSc error code otherwise.
+ */
+PetscErrorCode sumOverTeams(PetscReal v[], PetscInt n);
+
+/**
+ * @brief Sums the predicted data of every team into rank 0 of team 0 (leaders communicator); no-op with one team.
+ *
+ * Defined in src/inversion.c.
+ *
+ * @param[in]     c     Inversion context.
+ * @param[in,out] dPre  Predicted data, numComponents x numFreqs x numReceivers, zero outside the entries of the team
+ *                      (rank 0 of every team; NULL elsewhere); the sum in team 0 on output.
+ *
+ * @return PetscErrorCode PETSC_SUCCESS on success,
+ *         or a PETSc error code otherwise.
+ */
+PetscErrorCode reducePrediction(const InversionContext *c, PetscScalar *dPre);
+
+/**
+ * @brief Starts a round over the tasks: every task is run once by one team.
+ *
+ * Defined in src/inversion.c. PETGEM_SCHEDULE_STATIC: the tasks owned by the
+ * team, in index order. PETGEM_SCHEDULE_DYNAMIC: the tasks in decreasing
+ * cost, each taken by the next team that asks the shared counter; the round
+ * starts with a barrier of the team leaders. Every rank of every team calls
+ * it, then nextTask until it returns -1.
+ *
+ * @param[in,out] c  Inversion context; taskTime is zeroed.
+ *
+ * @return PetscErrorCode PETSC_SUCCESS on success,
+ *         or a PETSc error code otherwise.
+ */
+PetscErrorCode beginTaskRound(InversionContext *c);
+
+/**
+ * @brief Next task of the round for this team, the same on every rank of the team.
+ *
+ * Defined in src/inversion.c.
+ *
+ * @param[in,out] c  Inversion context.
+ * @param[out]    t  Task index, -1 at the end of the round.
+ *
+ * @return PetscErrorCode PETSC_SUCCESS on success,
+ *         or a PETSc error code otherwise.
+ */
+PetscErrorCode nextTask(InversionContext *c, PetscInt *t);
 
 /** @brief Bytes per GiB. */
 #define IM_GIB 1073741824.0

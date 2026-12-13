@@ -192,6 +192,8 @@ static PetscErrorCode mtDataSetup(void *ctx, InversionContext *c, PetscInt *numD
   const PetscInt block = c->imParams->numFreqs * c->Q->numReceivers;
   const PetscInt n     = data->imMtParams->numComponents * block;
   PetscReal     *stdError;
+  PetscInt       numFitted   = 0;
+  char           fitted[512] = "";
 
   PetscCall(loadMtObservedData(c->imParams, data->imMtParams, c->Q->numReceivers, &data->dObs, &stdError));
   PetscCall(PetscMalloc1(n, &data->W));
@@ -207,8 +209,17 @@ static PetscErrorCode mtDataSetup(void *ctx, InversionContext *c, PetscInt *numD
     if (missing)
       data->dObs[i] = 0.0;
     else
-      *numData += 2;
+      numFitted++;
+    if ((i + 1) % block == 0) {
+      char one[64];
+
+      PetscCall(PetscSNPrintf(one, sizeof(one), "%s%s %s", i + 1 > block ? ", " : "", data->names[i / block], formatGroupedInt(numFitted)));
+      PetscCall(PetscStrlcat(fitted, one, sizeof(fitted)));
+      *numData += 2 * numFitted;
+      numFitted = 0;
+    }
   }
+  PetscCall(logKvf(PETSC_COMM_WORLD, "Data fitted", "%s (%s real)", fitted, formatGroupedInt(*numData)));
   PetscCall(PetscFree(stdError));
   PetscFunctionReturn(PETSC_SUCCESS);
 }
@@ -519,7 +530,6 @@ PetscErrorCode loadMtObservedData(const ImParams *imParams, const ImMtParams *im
   PetscFunctionBeginUser;
   MPI_Comm       comm  = PETSC_COMM_WORLD;
   const char    *file  = (imParams->observedFile[0] != '\0') ? imParams->observedFile : imParams->common.inputFile;
-  const char    *where = (strcmp(file, imParams->common.inputFile) == 0) ? "input bundle" : file;
   const PetscInt nc    = imMtParams->numComponents;
   const PetscInt block = imParams->numFreqs * numReceivers;
   PetscScalar   *ref;
@@ -574,10 +584,11 @@ PetscErrorCode loadMtObservedData(const ImParams *imParams, const ImMtParams *im
 
   PetscCall(logSection(comm, "Observed data"));
   PetscCall(logKvStr(comm, "Datasets", line));
-  PetscCall(logKvStr(comm, "Standard errors", errors[0] != '\0' ? errors : "floors only"));
-  PetscCall(logKvStr(comm, "File", where));
-  PetscCall(logKvInt(comm, "Number of frequencies", imParams->numFreqs));
   PetscCall(logKvInt(comm, "Number of receivers", numReceivers));
+  if (errors[0] != '\0')
+    PetscCall(logKvf(comm, "Standard errors", "max(error, floor), error from %s", errors));
+  else
+    PetscCall(logKvStr(comm, "Standard errors", "floor"));
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 

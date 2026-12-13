@@ -12,6 +12,8 @@ fields:
   * a magnetic dipole equals a small square loop of wires inside one cell
     (Stokes: I closed-integral N.dl = I a^2 n . curl N, exact at orders 1 and 2).
 """
+import re
+
 import numpy as np
 import pytest
 
@@ -65,7 +67,7 @@ def test_wire_on_edges_equals_gauss_dipoles(fm, order, nprocs):
     g = H / (2.0 * np.sqrt(3.0))
     dipoles = [row([x + 0.5 * H + s, 0.5, 0.5], 0.5 * H) for x in np.arange(x0, x1 - 1e-12, H) for s in (-g, g)]
     fields = fm("wire", wire, order, nprocs)
-    assert "= wire" in fm.stdout
+    assert re.search(r"^\s+\d+  wire\s", fm.stdout, re.M), "no wire row in the source table"
     err = max_rel(fields, fm("dipoles", dipoles, order, nprocs))
     assert err < EXACT_RTOL, f"wire along edges against Gauss dipoles: {err:.2e}"
 
@@ -115,7 +117,7 @@ def loop_rows(center, side, dip, azimuth, current=1.0):
 def test_magnetic_dipole_equals_small_loop(fm, order, dip, azimuth):
     center, side = [0.4123, 0.5711, 0.6247], 2.0e-3
     magnetic = fm("magnetic", [row(center, side ** 2, dip, azimuth, kind=MAGNETIC)], order)
-    assert "= magnetic dipole" in fm.stdout
+    assert re.search(r"^\s+\d+  magnetic dipole\s", fm.stdout, re.M), "no magnetic dipole row in the source table"
     err = max_rel(fm("loop", loop_rows(center, side, dip, azimuth), order), magnetic)
     assert err < 1e-8, f"magnetic dipole against a {side} m loop: {err:.2e}"
 

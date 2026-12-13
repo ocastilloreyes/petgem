@@ -368,6 +368,58 @@ point; its spread shows the resolution length there.
 
 .. _csem-inverse-examples:
 
+Teams
+-----
+``-petgem_teams G`` splits the MPI ranks into G teams of consecutive ranks.
+Each team loads the mesh on its ranks and solves whole frequencies (a task:
+every entry of one frequency, one operator setup); the misfit, gradient,
+predicted data, Gauss-Newton probes and Jacobian columns of all teams are
+summed. Team 0 runs L-BFGS, writes every output and prints the log, which
+adds a ``Teams`` section with the time of the tasks of each team.
+Results agree with one team to rounding.
+
+- G must divide the number of ranks and be given on the command line or in
+  the ``PETGEM_TEAMS`` environment variable, not in a parameter file. G = 1
+  (default) is the run without teams.
+- ``-petgem_teams auto`` takes the largest divisor of the number of ranks
+  that does not exceed the number of frequencies (``fm.tdcsem``: of
+  transmitters), read from the bundle of ``-input_filename`` (command line,
+  ``-options_file`` on the command line, or ``PETSC_OPTIONS``). The log shows
+  the choice and the ranks per team under ``Teams (auto)``. The rule ignores
+  memory: ``-petgem_team_min_ranks n`` (same sources, default 1) keeps at
+  least n ranks per team, e.g. the ranks of one node when one frequency
+  needs a node's memory. The ``Memory`` section of a short run gives the
+  peak per rank and per node.
+- A team should hold whole sockets (the log warns otherwise): with
+  ``srun --distribution=block:block --hint=nomultithread``, ranks per team a
+  multiple of the ranks per socket. Ranks not bound to cores count as one
+  socket per node. ``--hint=nomultithread`` gives each rank
+  ``--cpus-per-task`` physical cores; with ``--cpu-bind=cores`` on nodes with
+  hyperthreading, ``--cpus-per-task=2`` gives one core and its sibling thread,
+  and the ranks of a node fill the first socket only. Without Slurm,
+  ``mpirun`` with consecutive ranks on consecutive cores gives the same
+  layout: Open MPI ``--map-by core --bind-to core``, MPICH
+  ``-bind-to core -map-by core`` (with a hostfile for several nodes).
+- Memory per node is that of one frequency on the ranks of a team, so G
+  teams need G times the nodes of one run of the same team size. A G above
+  the number of frequencies leaves teams idle.
+- ``-petgem_team_schedule static`` (default) assigns the tasks by decreasing cost
+  to the least loaded team and reassigns them after an evaluation when the
+  measured times lower the largest team load by more than 5 %. A
+  reassignment that does not lower the measured load by 2.5 % at the next
+  evaluation is undone, and the assignment is then kept (the times of a task
+  also depend on the nodes of its team).
+  ``-petgem_team_schedule dynamic`` gives each task to the next team that is
+  free, for costs that change between evaluations (iterative solves); the
+  sums then follow the order in which the tasks complete.
+
+``fm.csem`` and ``fm.mt`` solve one frequency per run;
+``scripts/mn5/run_fm_sweep.slurm`` (Slurm) and
+``scripts/generic/run_fm_sweep.sh`` (``mpirun``, optionally one hostfile per
+run) run the bundles of a sweep concurrently.
+``fm.tdcsem`` splits its transmitters between the teams (see
+:doc:`td_modeling`).
+
 Examples
 --------
 ``examples/im_csem_block`` and ``examples/im_csem_checkerboard`` run the full
@@ -433,7 +485,8 @@ From the repository root (shown for ``im_csem_block``, ``im_csem_checkerboard`` 
    python3 examples/shared/postprocessing_im.py examples/im_csem_block
 
 Each script stops if the products of the previous stage are missing. Without
-SLURM, run the ``mpirun`` line from the ``.slurm`` script directly. The jobs
+Slurm, run the kernel line of the ``.slurm`` script with ``mpirun -n <ranks>``
+in place of ``srun``. The jobs
 use BDDC. ``SOLVER=mumps`` selects ``configs/solver_mumps.txt``.
 
 ``analyze_inversion.py`` prints the metrics and reports **PASS** when they are

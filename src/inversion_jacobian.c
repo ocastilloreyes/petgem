@@ -34,9 +34,13 @@
 #include "constants.h"
 #include "fem.h"
 #include "grid.h"
+#include "teams.h"
 #include "inversion.h"
 #include "inversion_internal.h"
 #include "receiver_interp.h"
+
+/** @brief Columns of T per reduction to team 0 (reduceJacobian). */
+#define JACOBIAN_REDUCE_COLUMNS 64
 
 /**
  * @brief Work data of the entries of one frequency.
@@ -59,14 +63,14 @@ typedef struct {
  * @brief First positions in c->order of the runs of entries with the same frequency.
  *
  * @param[in]  c          Inversion context.
- * @param[out] numGroups  Number of frequencies.
- * @param[out] start      numGroups + 1 positions, the last c->numFreqs (caller frees).
+ * @param[out] numTeams  Number of frequencies.
+ * @param[out] start      numTeams + 1 positions, the last c->numFreqs (caller frees).
  * @param[out] maxSize    Most entries of one frequency.
  *
  * @return PetscErrorCode PETSC_SUCCESS on success,
  *         or a PETSc error code otherwise.
  */
-static PetscErrorCode frequencyGroups(const InversionContext *c, PetscInt *numGroups, PetscInt **start, PetscInt *maxSize) {
+static PetscErrorCode frequencyGroups(const InversionContext *c, PetscInt *numTeams, PetscInt **start, PetscInt *maxSize) {
   PetscFunctionBeginUser;
   const PetscReal *freqs = c->problem->frequencies;
   PetscInt         n     = 0;
@@ -75,7 +79,7 @@ static PetscErrorCode frequencyGroups(const InversionContext *c, PetscInt *numGr
   for (PetscInt j = 0; j < c->numFreqs; j++)
     if (j == 0 || freqs[c->order[j]] != freqs[c->order[j - 1]]) (*start)[n++] = j;
   (*start)[n] = c->numFreqs;
-  *numGroups  = n;
+  *numTeams   = n;
   *maxSize    = 0;
   for (PetscInt g = 0; g < n; g++) *maxSize = PetscMax(*maxSize, (*start)[g + 1] - (*start)[g]);
   PetscFunctionReturn(PETSC_SUCCESS);
@@ -233,6 +237,10 @@ static void receiverBasis(const InversionContext *c, JacobianGroup *gr) {
  * @param[out]    wAll Weights of every datum, layout of the Jacobian columns (set for the entries of the group).
  * @param[in]     dLoc Work array of the derivative callback.
  * @param[in]     wLoc Work array of the derivative callback.
+ * @param[in]     toZero Scatter of c->dPre to preAll on rank 0.
+ * @param[in,out] preAll Work Vec of the scatter.
+ * @param[in,out] dPre   Predicted data (rank 0).
+ * @param[in,out] chi2   Sum of the squared weighted residuals, increased by the entries of the frequency.
  *
  * @return PetscErrorCode PETSC_SUCCESS on success,
  *         or a PETSc error code otherwise.
@@ -434,6 +442,50 @@ static PetscErrorCode scaleJacobian(const InversionContext *c, const PetscReal *
 }
 
 /**
+ * @brief Adds T of every other team to T of team 0, JACOBIAN_REDUCE_COLUMNS columns at a time.
+ *
+ * @param[in]     c  Inversion context.
+ * @param[in,out] J  Jacobian: the columns of this team's entries on input, every column in team 0 on output.
+ *
+ * @return PetscErrorCode PETSC_SUCCESS on success,
+ *         or a PETSc error code otherwise.
+ */
+static PetscErrorCode reduceJacobian(const InversionContext *c, ImJacobian *J) {
+  PetscFunctionBeginUser;
+  const PetgemTeams *teams = petgemTeams();
+  const PetscInt     nc    = imModelComponents(c->imParams);
+  const PetscInt     nb    = PetscMin(J->numData, JACOBIAN_REDUCE_COLUMNS);
+  PetscInt           nRows, lda;
+  PetscScalar       *Tarr, *buf, none = 0.0;
+  PetscSF            sf;
+
+  PetscCall(MatGetLocalSize(J->T, &nRows, NULL));
+  PetscCall(MatDenseGetLDA(J->T, &lda));
+  PetscCall(petgemTeamsCreateCellSf(teams, c->cellIndex, nc * nb, &sf));
+  PetscCall(PetscMalloc1(nRows * nb + 1, &buf));
+  PetscCall(MatDenseGetArray(J->T, &Tarr));
+  for (PetscInt j0 = 0; j0 < J->numData; j0 += nb) {
+    const PetscInt nq = PetscMin(nb, J->numData - j0);
+
+    for (PetscInt m = 0; m < nRows; m++)
+      for (PetscInt q = 0; q < nb; q++) buf[m * nb + q] = (q < nq) ? Tarr[(PetscCount)(j0 + q) * lda + m] : 0.0;
+    if (teams->teamId == 0) {
+      PetscCall(PetscSFReduceBegin(sf, MPIU_SCALAR, &none, buf, MPIU_SUM));
+      PetscCall(PetscSFReduceEnd(sf, MPIU_SCALAR, &none, buf, MPIU_SUM));
+      for (PetscInt m = 0; m < nRows; m++)
+        for (PetscInt q = 0; q < nq; q++) Tarr[(PetscCount)(j0 + q) * lda + m] = buf[m * nb + q];
+    } else {
+      PetscCall(PetscSFReduceBegin(sf, MPIU_SCALAR, buf, &none, MPIU_SUM));
+      PetscCall(PetscSFReduceEnd(sf, MPIU_SCALAR, buf, &none, MPIU_SUM));
+    }
+  }
+  PetscCall(MatDenseRestoreArray(J->T, &Tarr));
+  PetscCall(PetscFree(buf));
+  PetscCall(PetscSFDestroy(&sf));
+  PetscFunctionReturn(PETSC_SUCCESS);
+}
+
+/**
  * @brief Memory of computeJacobian on the largest rank, checked against -im_jacobian_memory.
  */
 PetscErrorCode checkJacobianMemory(InversionContext *c, PetscInt *numData, PetscReal *bytes) {
@@ -447,25 +499,27 @@ PetscErrorCode checkJacobianMemory(InversionContext *c, PetscInt *numData, Petsc
   const PetscInt                 batch    = c->imParams->jacobianBatch;
   const PetscReal                z        = (PetscReal)sizeof(PetscScalar);
   MPI_Comm                       comm     = PetscObjectComm((PetscObject)c->dm);
-  PetscInt                       numGroups, maxSize, *groupStart, nParLocal, nDofLocal;
+  PetscInt                       numTeams, maxSize, *groupStart, nParLocal, nDofLocal;
   PetscReal                      local;
   Vec                            bTemplate;
 
   *numData = nComp * c->numFreqs * nr;
   PetscCall(VecGetLocalSize(c->X0, &nParLocal));
-  PetscCall(frequencyGroups(c, &numGroups, &groupStart, &maxSize));
+  PetscCall(frequencyGroups(c, &numTeams, &groupStart, &maxSize));
   PetscCall(PetscFree(groupStart));
   PetscCall(createRhsVector(c->dm, &bTemplate));
   PetscCall(VecGetLocalSize(bTemplate, &nDofLocal));
   PetscCall(VecDestroy(&bTemplate));
 
-  /* T, M_e x, closure indices, sources and coefficients (replicated), two blocks of solutions, and two copies of T to write it */
+  /* T, M_e x, closure indices, sources and coefficients (replicated), two blocks of solutions, two copies of T to write it, and
+     with teams one block of columns of T to reduce */
   local = z * (PetscReal)nParLocal * (PetscReal)(*numData);
   local +=
       z * (PetscReal)maxSize * (PetscReal)(nCol * numCells * nc * numDof) + (PetscReal)sizeof(PetscInt) * (PetscReal)(numCells * numDof);
   local += 2.0 * z * (PetscReal)maxSize * (PetscReal)(nComp * nr * nCol * NRF) + z * (PetscReal)(nr * NRF * NRF);
   local += 2.0 * z * (PetscReal)nDofLocal * (PetscReal)batch;
   if (c->imParams->jacobianWrite) local += 2.0 * z * (PetscReal)nParLocal * (PetscReal)(*numData);
+  if (petgemTeams()->numTeams > 1) local += z * (PetscReal)nParLocal * (PetscReal)PetscMin(*numData, JACOBIAN_REDUCE_COLUMNS);
   PetscCallMPI(MPI_Allreduce(&local, bytes, 1, MPIU_REAL, MPIU_MAX, comm));
   PetscCheck(*bytes <= c->imParams->jacobianMemory * IM_GIB, comm, PETSC_ERR_USER_INPUT,
              "-im_jacobian needs %.2f GiB on one rank, above -im_jacobian_memory %s GiB: use more ranks or raise the limit",
@@ -480,17 +534,17 @@ PetscErrorCode computeJacobian(InversionContext *c, ImJacobian *J, PetscScalar *
   PetscFunctionBeginUser;
   const InversionDataFunctional *data = &c->problem->data;
   const PetscInt                 nr = c->Q->numReceivers, nComp = data->numComponents, nCol = c->numColumns;
-  const PetscInt                 NRF       = NUM_RECEIVER_FIELDS;
-  const PetscInt                 nc        = imModelComponents(c->imParams);
-  const PetscInt                 numCells  = c->grid.cellEnd - c->grid.cellStart;
-  const PetscInt                 numDof    = c->grid.fem.numDofInCell;
-  const PetscInt                 batch     = c->imParams->jacobianBatch;
-  MPI_Comm                       comm      = PetscObjectComm((PetscObject)c->dm);
-  PetscInt                       numGroups = 0, maxSize = 0, *groupStart, *pairs, *closure, nLoc, nParLocal, nDofLocal, lda;
+  const PetscInt                 NRF      = NUM_RECEIVER_FIELDS;
+  const PetscInt                 nc       = imModelComponents(c->imParams);
+  const PetscInt                 numCells = c->grid.cellEnd - c->grid.cellStart;
+  const PetscInt                 numDof   = c->grid.fem.numDofInCell;
+  const PetscInt                 batch    = c->imParams->jacobianBatch;
+  MPI_Comm                       comm     = PetscObjectComm((PetscObject)c->dm);
+  PetscInt                       numTeams = 0, maxSize = 0, *groupStart, *pairs, *closure, nLoc, nParLocal, nDofLocal, lda;
   PetscReal                     *wAll, *wLoc;
   PetscScalar                   *dLoc, *S, *Tarr;
   JacobianGroup                  gr;
-  PetscLogDouble                 t0, t1;
+  PetscLogDouble                 t0, t1, tWait, tNow;
   Vec                            bTemplate, e, preAll;
   Mat                            NB = NULL, NX = NULL;
   VecScatter                     toZero;
@@ -505,7 +559,9 @@ PetscErrorCode computeJacobian(InversionContext *c, ImJacobian *J, PetscScalar *
   PetscCheck(nParLocal == nc * numCells, PETSC_COMM_SELF, PETSC_ERR_PLIB, "%" PetscInt_FMT " model values for %" PetscInt_FMT " cells",
              nParLocal, numCells);
   PetscCall(VecGetLocalSize(c->dPre, &nLoc));
-  PetscCall(frequencyGroups(c, &numGroups, &groupStart, &maxSize));
+  PetscCall(frequencyGroups(c, &numTeams, &groupStart, &maxSize));
+  PetscCheck(numTeams == c->numTasks, PETSC_COMM_SELF, PETSC_ERR_PLIB, "%" PetscInt_FMT " frequencies for %" PetscInt_FMT " tasks",
+             numTeams, c->numTasks);
   PetscCall(createRhsVector(c->dm, &bTemplate));
   PetscCall(VecGetLocalSize(bTemplate, &nDofLocal));
 
@@ -543,9 +599,14 @@ PetscErrorCode computeJacobian(InversionContext *c, ImJacobian *J, PetscScalar *
   PetscCall(refillOperatorData(c));
   PetscCall(PetscTime(&t1));
   c->tAssembly += t1 - t0;
-  for (PetscInt grp = 0; grp < numGroups; grp++) {
-    PetscInt numPairs = 0;
+  PetscCall(beginTaskRound(c));
+  for (;;) {
+    PetscInt       numPairs = 0, grp;
+    PetscLogDouble tTask;
 
+    PetscCall(nextTask(c, &grp));
+    if (grp < 0) break;
+    PetscCall(PetscTime(&tTask));
     gr.size = groupStart[grp + 1] - groupStart[grp];
     PetscCall(groupSources(c, groupStart[grp], &gr, wAll, dLoc, wLoc, toZero, preAll, *dPre, &chi2));
     receiverBasis(c, &gr);
@@ -579,13 +640,35 @@ PetscErrorCode computeJacobian(InversionContext *c, ImJacobian *J, PetscScalar *
       PetscCall(PetscTime(&t1));
       J->tSensitivity += t1 - t0;
     }
+    PetscCall(PetscTime(&t1));
+    c->tBusy += t1 - tTask;
   }
   PetscCall(VecScatterDestroy(&toZero));
   PetscCall(VecDestroy(&preAll));
+  PetscCall(PetscTime(&tWait));
+  if (petgemTeams()->numTeams > 1) {
+    const PetgemTeams *teams = petgemTeams();
+    PetscMPIInt        n;
+
+    PetscCall(PetscMPIIntCast(J->numData, &n));
+    PetscCallMPI(MPI_Allreduce(MPI_IN_PLACE, wAll, n, MPIU_REAL, MPI_SUM, teams->peers));
+    PetscCallMPI(MPI_Allreduce(MPI_IN_PLACE, &J->numSolves, 1, MPIU_INT, MPI_SUM, teams->peers));
+    PetscCallMPI(MPI_Allreduce(MPI_IN_PLACE, &J->maxBasis, 1, MPIU_INT, MPI_MAX, teams->peers));
+    PetscCall(sumOverTeams(&chi2, 1));
+    PetscCall(reducePrediction(c, *dPre));
+  }
+  PetscCall(PetscTime(&tNow));
+  c->tTeamWait += tNow - tWait;
   *rms = PetscSqrtReal(chi2 / (PetscReal)c->numData);
   PetscCall(scaleJacobian(c, wAll, J));
   PetscCall(MatAssemblyBegin(J->T, MAT_FINAL_ASSEMBLY));
   PetscCall(MatAssemblyEnd(J->T, MAT_FINAL_ASSEMBLY));
+  if (petgemTeams()->numTeams > 1) {
+    PetscCall(PetscTime(&tWait));
+    PetscCall(reduceJacobian(c, J));
+    PetscCall(PetscTime(&tNow));
+    c->tTeamWait += tNow - tWait;
+  }
 
   PetscCall(MatDestroy(&NB));
   PetscCall(MatDestroy(&NX));

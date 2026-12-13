@@ -10,7 +10,7 @@
 /*
  * Notes:
  * The columns of Q are addressed through the global section. Each receiver row
- * is assembled once, by the lowest rank that locates the receiver, so Q does not
+ * is assembled once, in the cell selected by locatePoints(), so Q does not
  * depend on the number of ranks.
  */
 
@@ -40,41 +40,6 @@
  */
 static inline PetscInt decodeGlobalDof(PetscInt rawIdx) {
   return (rawIdx >= 0) ? rawIdx : -(rawIdx + 1);
-}
-
-/**
- * @brief Lowest rank that located each receiver.
- *
- * @param[in]  comm          Communicator of the mesh.
- * @param[in]  numReceivers  Number of receivers.
- * @param[in]  numFound      Entries of found and inCell.
- * @param[in]  found         Receiver of each entry, or NULL when entry i is
- *                           receiver i.
- * @param[in]  inCell        Cell located for each entry (index < 0 when not
- *                           found).
- * @param[out] owner         Owner rank of each receiver; the communicator size
- *                           when no rank located it.
- *
- * @return PetscErrorCode PETSC_SUCCESS on success,
- *         or a PETSc error code otherwise.
- */
-static PetscErrorCode electReceiverOwners(MPI_Comm comm, PetscInt numReceivers, PetscInt numFound, const PetscInt *found,
-                                          const PetscSFNode *inCell, PetscInt *owner) {
-  PetscFunctionBeginUser;
-  PetscMPIInt rank, nprocs;
-  PetscInt   *mine;
-
-  PetscCallMPI(MPI_Comm_rank(comm, &rank));
-  PetscCallMPI(MPI_Comm_size(comm, &nprocs));
-  PetscCall(PetscMalloc1(numReceivers, &mine));
-  for (PetscInt r = 0; r < numReceivers; r++) mine[r] = nprocs;
-  for (PetscInt i = 0; i < numFound; i++) {
-    const PetscInt r = found ? found[i] : i;
-    if (inCell[i].index >= 0 && r >= 0 && r < numReceivers) mine[r] = rank;
-  }
-  PetscCallMPI(MPI_Allreduce(mine, owner, numReceivers, MPIU_INT, MPI_MIN, comm));
-  PetscCall(PetscFree(mine));
-  PetscFunctionReturn(PETSC_SUCCESS);
 }
 
 /**
@@ -170,8 +135,8 @@ static PetscErrorCode addReceiverRow(DM dm, const Grid *grid, PetscInt ridx, con
 /**
  * @brief Builds the receiver-interpolation matrices Q->mat[RECV_EX..RECV_HZ].
  *
- * Each receiver row is assembled once, by the lowest rank that locates it, with
- * global column indices. A receiver in a degenerate cell (|detJ| <= PETSC_SMALL)
+ * Each receiver row is assembled once, in the cell selected by locatePoints(),
+ * with global column indices. A receiver in a degenerate cell (|detJ| <= PETSC_SMALL)
  * moves to a non-degenerate vertex neighbor, or is skipped with a warning.
  * The contract is documented in include/receiver_interp.h.
  */
@@ -179,28 +144,25 @@ PetscErrorCode buildReceiverInterpolationMatrices(Vec receivers, const DM dm, co
   PetscFunctionBeginUser;
 
   MPI_Comm           comm = PetscObjectComm((PetscObject)dm);
-  PetscMPIInt        rank;
-  PetscSF            receiverSf = NULL;
-  PetscInt           size, m, numFound, numSkipped = 0, *ownerRank;
-  PetscBool         *rowAssembled;
+  PetscInt           size, m, numSkipped = 0, numOutside = 0, *cellOf;
+  PetscMPIInt       *ownerRank, commSize;
   PetscReal         *centroids;
-  const PetscSFNode *recvInCell;
-  const PetscInt    *recvFound;
   const PetscScalar *coords;
   PetscReal        **Ni, **NiCurl;
   Vec                v;
 
-  PetscCallMPI(MPI_Comm_rank(comm, &rank));
   PetscCall(VecGetSize(receivers, &size));
   PetscCheck(size % NUM_DIMENSIONS == 0, comm, PETSC_ERR_ARG_SIZ, "Receiver vector size %" PetscInt_FMT " not divisible by %d", size,
              NUM_DIMENSIONS);
   Q->numReceivers = size / NUM_DIMENSIONS;
 
-  PetscCall(DMLocatePoints(dm, receivers, DM_POINTLOCATION_REMOVE, &receiverSf));
-  PetscCall(PetscSFGetGraph(receiverSf, NULL, &numFound, &recvFound, &recvInCell));
-  PetscCall(PetscMalloc2(Q->numReceivers, &ownerRank, Q->numReceivers, &rowAssembled));
-  PetscCall(PetscArrayzero(rowAssembled, Q->numReceivers));
-  PetscCall(electReceiverOwners(comm, Q->numReceivers, numFound, recvFound, recvInCell, ownerRank));
+  PetscCall(PetscMalloc2(Q->numReceivers, &cellOf, Q->numReceivers, &ownerRank));
+  PetscCall(locatePoints(dm, receivers, cellOf, ownerRank));
+  PetscCallMPI(MPI_Comm_size(comm, &commSize));
+  for (PetscInt ridx = 0; ridx < Q->numReceivers; ridx++)
+    if (ownerRank[ridx] == commSize) numOutside++;
+  if (numOutside > 0)
+    PetscCall(logWarning(comm, "%s receiver(s) outside the mesh: their responses are zero", formatGroupedInt(numOutside)));
 
   /* Q matrices: numReceivers x numDof, columns laid out like the solution */
   PetscCall(DMGetGlobalVector(dm, &v));
@@ -219,15 +181,12 @@ PetscErrorCode buildReceiverInterpolationMatrices(Vec receivers, const DM dm, co
   /* Cell centroids (3 per receiver) followed by the number of cells per receiver */
   PetscCall(PetscCalloc1((NUM_DIMENSIONS + 1) * Q->numReceivers, &centroids));
 
-  for (PetscInt i = 0; i < numFound; i++) {
-    const PetscInt ridx   = recvFound ? recvFound[i] : i;
-    PetscInt       cellId = recvInCell[i].index;
-    PetscReal      point[NUM_DIMENSIONS];
-    Cell           cell;
+  for (PetscInt ridx = 0; ridx < Q->numReceivers; ridx++) {
+    PetscInt  cellId = cellOf[ridx];
+    PetscReal point[NUM_DIMENSIONS];
+    Cell      cell;
 
-    /* A rank may locate the same on-interface receiver in two local cells */
-    if (cellId < 0 || rank != ownerRank[ridx] || rowAssembled[ridx]) continue;
-    rowAssembled[ridx] = PETSC_TRUE;
+    if (cellId < 0) continue;
     for (PetscInt d = 0; d < NUM_DIMENSIONS; d++) point[d] = PetscRealPart(coords[NUM_DIMENSIONS * ridx + d]);
 
     PetscCall(extractCellCoordinates(dm, cellId, &cell));
@@ -276,8 +235,7 @@ PetscErrorCode buildReceiverInterpolationMatrices(Vec receivers, const DM dm, co
 
   PetscCall(destroyBasisValues(&Ni));
   PetscCall(destroyBasisValues(&NiCurl));
-  PetscCall(PetscSFDestroy(&receiverSf));
-  PetscCall(PetscFree2(ownerRank, rowAssembled));
+  PetscCall(PetscFree2(cellOf, ownerRank));
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 

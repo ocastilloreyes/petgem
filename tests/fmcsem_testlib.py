@@ -39,6 +39,8 @@ HARNESS_SOURCES = {
                              "grid.c", "io.c", "common.c", "constants.c", "fem.c", "fe_nedelec.c", "fe_nodal.c"],
     "test_csem_primary": ["csem_primary.c", "csem_layered.c", "csem.c", "csem_source.c", "solver.c", "assembly.c", "receiver_interp.c",
                           "grid.c", "io.c", "common.c", "constants.c", "fem.c", "fe_nedelec.c", "fe_nodal.c"],
+    "test_teams":   ["teams.c", "common.c", "constants.c"],
+    "test_tasks":    ["tasks.c"],
     "test_smoother": ["inversion_smoother.c", "grid.c", "common.c", "constants.c", "fem.c", "fe_nedelec.c", "fe_nodal.c"],
 }
 
@@ -60,9 +62,15 @@ def find_binary(name, env_var):
     return next((candidate for candidate in candidates if candidate.exists()), None)
 
 
+def mpi_launch(nprocs):
+    """mpirun prefix for nprocs ranks; empty for one rank unless PETGEM_SERIAL_MPIRUN is set."""
+    n = int(nprocs) if nprocs else 1
+    return ["mpirun", "-n", str(n)] if n > 1 or os.environ.get("PETGEM_SERIAL_MPIRUN") else []
+
+
 def run_kernel(binary, args, nprocs=None):
     """Run a kernel binary (under mpirun when nprocs > 1) from the repo root."""
-    launch = ["mpirun", "-n", str(nprocs)] if nprocs and int(nprocs) > 1 else []
+    launch = mpi_launch(nprocs)
     return subprocess.run(launch + [str(binary), *args], capture_output=True, text=True,
                           timeout=900, cwd=str(REPO_ROOT))
 
@@ -106,9 +114,7 @@ def build_harness(name, outdir):
 
 def run_harness(exe, order, nprocs=1):
     """Run a compiled harness for one order; return the CompletedProcess."""
-    cmd = [str(exe), str(order)]
-    if nprocs > 1:
-        cmd = ["mpirun", "-n", str(nprocs), *cmd]
+    cmd = [*mpi_launch(nprocs), str(exe), str(order)]
     return subprocess.run(cmd, capture_output=True, text=True, timeout=120)
 
 

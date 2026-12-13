@@ -1,4 +1,5 @@
 """Readers of im.csem results shared by the example analyzers (im_csem_block, im_csem_checkerboard)."""
+import base64
 import glob
 import os
 import re
@@ -13,8 +14,26 @@ except ModuleNotFoundError:
     h5py = None
 
 
-def _txt(da):
-    return np.fromstring(da.text.replace("\n", " "), sep=" ")
+_VTK_TYPES = {"Float64": "<f8", "Float32": "<f4", "Int64": "<i8", "Int32": "<i4",
+              "UInt64": "<u8", "UInt32": "<u4", "UInt8": "u1"}
+
+
+def vtu_array(da, header_type="UInt32"):
+    """Values of a VTU DataArray, format ascii or inline binary (base64, uncompressed)."""
+    if da.get("format", "ascii") == "ascii":
+        return np.array(da.text.split(), dtype=float)
+    hsize = 8 if header_type == "UInt64" else 4
+    raw = base64.b64decode("".join(da.text.split()))
+    nbytes = int(np.frombuffer(raw[:hsize], dtype="<u8" if hsize == 8 else "<u4")[0])
+    data = raw[hsize:hsize + nbytes]
+    return np.frombuffer(data, dtype=_VTK_TYPES[da.get("type")]).astype(float)
+
+
+def read_vtu_piece(filename):
+    """(Piece element, reader of its DataArrays) of a VTU file."""
+    root = ET.parse(filename).getroot()
+    header_type = root.get("header_type", "UInt32")
+    return root.find(".//Piece"), lambda da: vtu_array(da, header_type)
 
 
 def parse_vtu_model(run_dir):
@@ -36,7 +55,7 @@ def parse_vtu_model(run_dir):
                     if int(rank_re.search(name).group(1)) == last)
     cx, cy, cz, rho, vol = [], [], [], [], []
     for fn in pieces:
-        piece = ET.parse(fn).getroot().find(".//Piece")
+        piece, _txt = read_vtu_piece(fn)
         pts = _txt(piece.find("./Points/DataArray")).reshape(-1, 3)
         conn = offs = rr = None
         for da in piece.find("./Cells"):

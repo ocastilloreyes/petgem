@@ -20,8 +20,6 @@
 #include "io.h"
 #include "receiver_interp.h"
 
-#define CSEM_LOG_MAX_BLOCKS 8
-
 /**
  * @brief Reads the /sources group of a bundle as a row table.
  *
@@ -186,6 +184,40 @@ PetscErrorCode destroyCsemSourceSet(CsemSourceSet *sources) {
 }
 
 /**
+ * @brief Copies transmitters first..first+count-1 of a source set, renumbered from 0.
+ */
+PetscErrorCode extractCsemTransmitters(const CsemSourceSet *sources, PetscInt first, PetscInt count, CsemSourceSet *subset) {
+  PetscFunctionBeginUser;
+
+  const PetscInt numDipoles = csemNumDipoles(sources);
+  PetscInt       n          = 0;
+
+  PetscCheck(first >= 0 && count >= 1 && first + count <= sources->numSources, PETSC_COMM_SELF, PETSC_ERR_ARG_OUTOFRANGE,
+             "Transmitters %" PetscInt_FMT "..%" PetscInt_FMT " outside 0..%" PetscInt_FMT, first, first + count - 1,
+             sources->numSources - 1);
+  subset->freq       = sources->freq;
+  subset->numSources = count;
+  for (PetscInt k = 0; k < numDipoles; k++) {
+    const PetscInt t = csemDipoleTransmitter(sources, k);
+    if (t >= first && t < first + count) n++;
+  }
+  PetscCall(PetscMalloc1(n, &subset->sourceArray));
+  subset->numDipoles  = sources->transmitter ? n : 0;
+  subset->transmitter = NULL;
+  if (sources->transmitter) PetscCall(PetscMalloc1(n, &subset->transmitter));
+  n = 0;
+  for (PetscInt k = 0; k < numDipoles; k++) {
+    const PetscInt t = csemDipoleTransmitter(sources, k);
+    if (t < first || t >= first + count) continue;
+    subset->sourceArray[n] = sources->sourceArray[k];
+    if (subset->transmitter) subset->transmitter[n] = t - first;
+    n++;
+  }
+
+  PetscFunctionReturn(PETSC_SUCCESS);
+}
+
+/**
  * @brief Summary of the records of one transmitter.
  *
  * @param[in]  sources     Source set.
@@ -235,70 +267,12 @@ static const char *sourceTypeName(CsemSourceType type) {
 }
 
 /**
- * @brief Prints one source record as subsection lines.
- *
- * @param[in] comm  Communicator.
- * @param[in] s     Source record.
- *
- * @return PetscErrorCode PETSC_SUCCESS on success,
- *         or a PETSc error code otherwise.
- */
-static PetscErrorCode logSourceRecord(MPI_Comm comm, const CsemSource *s) {
-  PetscFunctionBeginUser;
-  PetscCall(logSubKvf(comm, "Type", "%s", csemSourceTypeNames[s->type]));
-  PetscCall(logSubKvf(comm, "Current (A)", "%s", formatReal(s->current)));
-  PetscCall(logSubKvf(comm, s->type == CSEM_SOURCE_WIRE ? "Center (m)" : "Position (m)", "(%s, %s, %s)", formatReal(s->position[0]),
-                      formatReal(s->position[1]), formatReal(s->position[2])));
-  PetscCall(logSubKvf(comm, s->type == CSEM_SOURCE_MAGNETIC ? "Area (m^2)" : "Length (m)", "%s", formatReal(s->length)));
-  PetscCall(logSubKvf(comm, "Dip / azimuth (deg)", "%s / %s", formatReal(s->dipAngle), formatReal(s->azimuthAngle)));
-  PetscFunctionReturn(PETSC_SUCCESS);
-}
-
-/**
- * @brief Prints the subsection of transmitter t: its record, or the summary
- *        of its records.
- *
- * @param[in] comm     Communicator.
- * @param[in] sources  Source set.
- * @param[in] t        Transmitter (0-based).
- *
- * @return PetscErrorCode PETSC_SUCCESS on success,
- *         or a PETSc error code otherwise.
- */
-static PetscErrorCode logTransmitter(MPI_Comm comm, const CsemSourceSet *sources, PetscInt t) {
-  PetscFunctionBeginUser;
-
-  PetscInt       nd, first = -1;
-  CsemSourceType type;
-  PetscReal      length, lo[NUM_DIMENSIONS], hi[NUM_DIMENSIONS];
-  char           title[32];
-
-  PetscCall(summarizeTransmitter(sources, t, &nd, &type, &length, lo, hi));
-  for (PetscInt k = 0; k < csemNumDipoles(sources) && first < 0; k++)
-    if (csemDipoleTransmitter(sources, k) == t) first = k;
-  PetscCall(PetscSNPrintf(title, sizeof(title), "Source %" PetscInt_FMT, t + 1));
-  PetscCall(logSubsection(comm, title));
-  if (nd == 1) {
-    PetscCall(logSourceRecord(comm, &sources->sourceArray[first]));
-    PetscFunctionReturn(PETSC_SUCCESS);
-  }
-  PetscCall(logSubKvf(comm, "Type", "%s", sourceTypeName(type)));
-  PetscCall(logSubKvf(comm, "Current (A)", "%s", formatReal(sources->sourceArray[first].current)));
-  PetscCall(logSubKvf(comm, "Records", "%" PetscInt_FMT, nd));
-  PetscCall(logSubKvf(comm, type == CSEM_SOURCE_MAGNETIC ? "Summed area (m^2)" : "Summed length (m)", "%s", formatReal(length)));
-  PetscCall(logSubKvf(comm, "Extent x (m)", "[%s, %s]", formatReal(lo[0]), formatReal(hi[0])));
-  PetscCall(logSubKvf(comm, "Extent y (m)", "[%s, %s]", formatReal(lo[1]), formatReal(hi[1])));
-  PetscCall(logSubKvf(comm, "Extent z (m)", "[%s, %s]", formatReal(lo[2]), formatReal(hi[2])));
-  PetscFunctionReturn(PETSC_SUCCESS);
-}
-
-/**
  * @brief Prints the header of the source table.
  */
 PetscErrorCode logCsemSourceTableHeader(MPI_Comm comm, const char *lead) {
   PetscFunctionBeginUser;
-  PetscCall(PetscPrintf(comm, "   %s%6s  %-15s %7s  %-26s %8s %14s\n", lead, "Source", "Type", "Records", "Center (m)", "I (A)",
-                        "L (m), A (m^2)"));
+  PetscCall(PetscPrintf(comm, "   %s%6s  %-15s %7s  %-26s %8s %14s %12s\n", lead, "Source", "Type", "Records", "Center (m)", "I (A)",
+                        "L (m), A (m^2)", "Dip/az (deg)"));
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
@@ -311,24 +285,26 @@ PetscErrorCode logCsemSourceTableRow(MPI_Comm comm, const char *lead, const Csem
   PetscInt       nd, first = -1;
   CsemSourceType type;
   PetscReal      length, lo[NUM_DIMENSIONS], hi[NUM_DIMENSIONS];
-  char           center[64];
+  char           center[64], angles[32] = "-";
 
   PetscCall(summarizeTransmitter(sources, t, &nd, &type, &length, lo, hi));
   for (PetscInt k = 0; k < csemNumDipoles(sources) && first < 0; k++)
     if (csemDipoleTransmitter(sources, k) == t) first = k;
   PetscCall(PetscSNPrintf(center, sizeof(center), "(%s, %s, %s)", formatCompactReal(0.5 * (lo[0] + hi[0])),
                           formatCompactReal(0.5 * (lo[1] + hi[1])), formatCompactReal(0.5 * (lo[2] + hi[2]))));
-  PetscCall(PetscPrintf(comm, "   %s%6" PetscInt_FMT "  %-15s %7" PetscInt_FMT "  %-26s %8s %14s\n", lead, label, sourceTypeName(type), nd,
-                        center, formatCompactReal(sources->sourceArray[first].current), formatCompactReal(length)));
+  if (nd == 1)
+    PetscCall(PetscSNPrintf(angles, sizeof(angles), "%s/%s", formatCompactReal(sources->sourceArray[first].dipAngle),
+                            formatCompactReal(sources->sourceArray[first].azimuthAngle)));
+  PetscCall(PetscPrintf(comm, "   %s%6" PetscInt_FMT "  %-15s %7" PetscInt_FMT "  %-26s %8s %14s %12s\n", lead, label, sourceTypeName(type),
+                        nd, center, formatCompactReal(sources->sourceArray[first].current), formatCompactReal(length), angles));
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
 /**
  * @brief Prints the transmitters of a source set in the run report.
  *
- * The number of transmitters and of records by kind, then one subsection per
- * transmitter (its record, or the summary of its records), or one table row
- * per transmitter beyond CSEM_LOG_MAX_BLOCKS transmitters.
+ * The number of transmitters and of records by kind, then one table row per
+ * transmitter.
  */
 PetscErrorCode logCsemTransmitters(const CsemSourceSet *sources) {
   PetscFunctionBeginUser;
@@ -351,12 +327,8 @@ PetscErrorCode logCsemTransmitters(const CsemSourceSet *sources) {
     PetscCall(logKvf(comm, "Source records", "%" PetscInt_FMT " (%s)", csemNumDipoles(sources), line));
   else
     PetscCall(logKvStr(comm, "Source records", line));
-  if (sources->numSources > CSEM_LOG_MAX_BLOCKS) {
-    PetscCall(logCsemSourceTableHeader(comm, ""));
-    for (PetscInt t = 0; t < sources->numSources; t++) PetscCall(logCsemSourceTableRow(comm, "", sources, t, t + 1));
-  } else {
-    for (PetscInt t = 0; t < sources->numSources; t++) PetscCall(logTransmitter(comm, sources, t));
-  }
+  PetscCall(logCsemSourceTableHeader(comm, ""));
+  for (PetscInt t = 0; t < sources->numSources; t++) PetscCall(logCsemSourceTableRow(comm, "", sources, t, t + 1));
 
   PetscFunctionReturn(PETSC_SUCCESS);
 }

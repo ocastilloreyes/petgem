@@ -37,6 +37,11 @@ Test levels
      - Fields at the receivers
      - 1-3
      - ``fm.csem`` with MUMPS against golden responses
+   * - 5
+     - Frequency sweep without Slurm
+     - 1
+     - ``scripts/generic/run_fm_sweep.sh``: three bundles, 2 runs at a time,
+       identical responses; a missing bundle fails the sweep only
    * - 6
      - Order of accuracy (MMS)
      - 1, 3, 6
@@ -123,10 +128,26 @@ Test levels
        (randomized against dense eigendecomposition) on the impedance at the
        default tolerance and at full rank and in VTI, posterior of 1 and 3
        ranks, input errors stop the run before the solves
+   * - IM
+     - Teams
+     - 1
+     - ``-petgem_teams`` 2 and 3 with the static and dynamic schedules:
+       L-BFGS (CSEM, MT with an idle team), probes (isotropic, VTI),
+       gradient check and Jacobian against one team; ``fm.csem`` with 2
+       teams stops; ``-petgem_teams auto`` (2 teams for 2 frequencies on 4
+       ranks, 1 team on 3 ranks or with ``-petgem_team_min_ranks 3``)
+       against one team, and its errors; C
+       harnesses ``test_teams.c`` (request, auto rule, split) and
+       ``test_tasks.c``
    * - TD
      - Half-space step-on response
      - 1-2
      - ``fm.tdcsem`` against `empymod`_ (order 2), 1 and 3 ranks (order 1)
+   * - TD
+     - Teams
+     - 1
+     - Three transmitters on 2 and 3 teams and ``auto`` against one team
+       (:math:`10^{-10}`); more teams than transmitters stops
    * - Secondary
      - Secondary-field formulation
      - 1

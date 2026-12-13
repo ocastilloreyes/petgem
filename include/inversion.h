@@ -21,8 +21,10 @@
 #include "csem_primary.h"
 #include "fem.h"
 #include "grid.h"
+#include "teams.h"
 #include "io.h"
 #include "receiver_interp.h"
+#include "tasks.h"
 
 /** @brief simulation_type tag of im.csem products. */
 #define PETGEM_SIM_IM "im.csem"
@@ -311,6 +313,7 @@ struct InversionContext {
   PetscInt           acceptedIter; /**< Accepted L-BFGS steps. */
   PetscLogDouble     tAssembly;    /**< Ms refill + A_f = K - i omega mu Ms (s). */
   PetscLogDouble     tSolver;      /**< Forward + adjoint solves (s). */
+  PetscLogDouble     tTeamWait;    /**< Reductions between teams and the start of dynamic rounds (s), team 0. */
   PetscLogDouble     tOutput;      /**< VTU snapshots (s). */
   PetscLogDouble     tRow;         /**< Time of the last L-BFGS table row. */
   PetscInt           numSolves;    /**< Forward + adjoint solves, one per right-hand side. */
@@ -336,16 +339,33 @@ struct InversionContext {
   Vec          adjSrc[IM_MAX_RHS_COLUMNS][NUM_RECEIVER_FIELDS]; /**< Adjoint source per column and field (parallel, like recv). */
   Vec          dPre;                                            /**< Predicted data of one component (parallel, like recv). */
   PetscInt     numData;                                         /**< Real data count: 2 x observed values that are not missing. */
-  Mat          K;                                               /**< Curl-curl stiffness (sigma-independent). */
-  Mat          Ms;                                              /**< Sigma-weighted mass matrix, refilled every evaluation. */
-  Mat          G;                                               /**< Discrete gradient for PCBDDC. */
-  Mat          A;                                               /**< A_f = K - i omega mu Ms, refilled for every frequency. */
-  PetscReal    operatorFreq;                                    /**< Frequency held by A for the current Ms; 0 if none. */
-  PetscInt    *order;                                           /**< Entries in evaluation order, grouped by frequency. */
-  KSP          ksp;                                             /**< Solver bound to A (forward and adjoint solves of every frequency). */
-  PetscInt     numFreqs;                                        /**< Number of frequencies. */
-  PetscScalar *iwmu;                                            /**< i omega mu per frequency. */
-  Mat         *B;                                               /**< Right-hand sides per frequency, numColumns columns (on dm). */
+  PetscScalar *dPreEval;     /**< Predicted data of the last evaluation, layout of predictData (rank 0; NULL elsewhere). */
+  PetscScalar *dPreAccepted; /**< Predicted data of the last accepted model (rank 0; NULL elsewhere). */
+  PetscReal    rmsAccepted;  /**< Data RMS of the last accepted model. */
+  VecScatter   toZero;       /**< c->dPre to preAll on rank 0. */
+  Vec          preAll;       /**< Sequential copy of c->dPre on rank 0. */
+  Mat          K;            /**< Curl-curl stiffness (sigma-independent). */
+  Mat          Ms;           /**< Sigma-weighted mass matrix, refilled every evaluation. */
+  Mat          G;            /**< Discrete gradient for PCBDDC. */
+  Mat          A;            /**< A_f = K - i omega mu Ms, refilled for every frequency. */
+  PetscReal    operatorFreq; /**< Frequency held by A for the current Ms; 0 if none. */
+  PetscInt    *order;        /**< Entries in evaluation order, grouped by frequency. */
+  KSP          ksp;          /**< Solver bound to A (forward and adjoint solves of every frequency). */
+  PetscInt     numFreqs;     /**< Number of frequencies. */
+  PetscScalar *iwmu;         /**< i omega mu per frequency. */
+  Mat         *B;            /**< Right-hand sides per frequency, numColumns columns (on dm). */
+
+  /* Teams (teams.h) */
+  PetgemTask        *tasks;     /**< Tasks of c->order, one per frequency. */
+  PetscInt           numTasks;  /**< Number of tasks. */
+  PetscLogDouble    *taskTime;  /**< Wall time of every task in the last evaluation, 0 for the tasks of other teams (s). */
+  PetscLogDouble     tBusy;     /**< Wall time of the tasks of this team (s). */
+  PetgemTasksBalance balance;   /**< Reassignments of PETGEM_SCHEDULE_STATIC (petgemTasksUpdate). */
+  PetscSF            cellSF;    /**< Cells of team 0 to the other teams (petgemTeamsCreateCellSf); NULL with one team. */
+  PetgemCounter      counter;   /**< Shared task counter of PETGEM_SCHEDULE_DYNAMIC (win MPI_WIN_NULL otherwise). */
+  PetscInt          *taskOrder; /**< PETGEM_SCHEDULE_DYNAMIC: tasks of the round in decreasing cost. */
+  PetscInt           taskPos;   /**< PETGEM_SCHEDULE_STATIC: next task to scan in the round. */
+  long long          roundBase; /**< PETGEM_SCHEDULE_DYNAMIC: counter value at the start of the round. */
 };
 
 /* ------------------------------------------------------------------ */
@@ -380,7 +400,7 @@ PetscErrorCode loadInversionMetaFromBundle(const char *bundleFile, ImParams *imP
 /**
  * @brief Loads multi-frequency inversion sources from the unified bundle.
  *
- * Reads the bundle's /sources group and populates imParams->numFreqs and
+ * Reads the bundle's /sources team and populates imParams->numFreqs and
  * imSources[]: one entry per (frequency, transmitter) pair of the rows, in
  * order of first appearance, holding the rows of that pair. Row k of the
  * observed data belongs to entry k.
@@ -544,11 +564,13 @@ typedef struct {
   PetscLogDouble     tAssembly;        /**< Ms refill + A_f = K - i omega mu Ms. */
   PetscLogDouble     tSolver;          /**< Forward + adjoint solves. */
   PetscLogDouble     tGradient;        /**< Rest of the L-BFGS loop (gradient, smoothing, updates). */
+  PetscLogDouble     tTeamWait;        /**< Reductions between teams and the start of dynamic rounds. */
   PetscLogDouble     tOutput;          /**< VTU snapshots + HDF5 results. */
   PetscInt           numSolves;        /**< Forward + adjoint solves. */
   PetscInt           numOperators;     /**< Operators A_f formed (preconditioner setups). */
   KSPConvergedReason failReason;       /**< First negative converged reason, 0 if none. */
   char               solver[64];       /**< Solver name (getSolverName). */
+  PetscInt           numRhs;           /**< Right-hand sides (frequencies x columns). */
   PetscInt           numSnapshots;     /**< VTU snapshots written. */
   PetscInt           numPrecond;       /**< Estimates of the L-BFGS diagonal. */
   PetscInt           numPrecondSolves; /**< Linear solves of those estimates (included in numSolves). */

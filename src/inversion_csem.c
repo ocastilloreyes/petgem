@@ -228,15 +228,20 @@ static PetscErrorCode csemDataSetup(void *ctx, InversionContext *c, PetscInt *nu
   const char     *file         = (imParams->observedFile[0] != '\0') ? imParams->observedFile : imParams->common.inputFile;
   PetscScalar    *dObs;
   PetscReal      *err;
-  char            errors[256];
+  char            errors[256], fitted[512];
+  PetscInt        numFitted;
 
   PetscCall(loadObservedDataset(imParams, numReceivers, &dObs));
   PetscCall(PetscCalloc2(numFreqs, &data->dObs, numFreqs, &data->W));
   PetscCall(PetscMalloc1(numFreqs * numReceivers, &err));
   errors[0] = '\0';
+  fitted[0] = '\0';
   *numData  = 0;
   for (PetscInt i = 0; i < imParams->numComponents; i++) {
     PetscBool found = PETSC_FALSE;
+    char      one[64];
+
+    numFitted = 0;
 
     if (imParams->observedMode == OBS_EXTERNAL) {
       char name[32];
@@ -263,19 +268,24 @@ static PetscErrorCode csemDataSetup(void *ctx, InversionContext *c, PetscInt *nu
         if (found && !PetscIsNanReal(err[k * numReceivers + r])) sigma = PetscMax(sigma, err[k * numReceivers + r]);
         d[r] = missing ? 0.0 : obs[r];
         w[r] = (!missing && sigma > 0.0) ? 1.0 / sigma : 0.0;
-        if (!missing) *numData += 2;
+        if (!missing) numFitted++;
       }
       PetscCall(VecRestoreArray(data->W[k][i], &w));
       PetscCall(VecRestoreArray(data->dObs[k][i], &d));
     }
+    *numData += 2 * numFitted;
+    PetscCall(PetscSNPrintf(one, sizeof(one), "%s%s %s", i ? ", " : "", imDataComponentNames[imParams->components[i]],
+                            formatGroupedInt(numFitted)));
+    PetscCall(PetscStrlcat(fitted, one, sizeof(fitted)));
   }
   PetscCall(PetscFree(err));
   PetscCall(PetscFree(dObs));
   if (errors[0] != '\0') {
-    PetscCall(logKvf(PetscObjectComm((PetscObject)c->dm), "Standard errors", "%s, floor error level x |d|", errors));
+    PetscCall(logKvf(PetscObjectComm((PetscObject)c->dm), "Standard errors", "max(error, error level x |d|), error from %s", errors));
   } else {
     PetscCall(logKvStr(PetscObjectComm((PetscObject)c->dm), "Standard errors", "error level x |d|"));
   }
+  PetscCall(logKvf(PetscObjectComm((PetscObject)c->dm), "Data fitted", "%s (%s real)", fitted, formatGroupedInt(*numData)));
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 

@@ -179,6 +179,19 @@ PetscErrorCode createCsemSourceSet(const char *bundleFile, PetscInt numRows, con
 PetscErrorCode destroyCsemSourceSet(CsemSourceSet *sources);
 
 /**
+ * @brief Copies transmitters first..first+count-1 of a source set, renumbered from 0.
+ *
+ * @param[in]  sources  Source set.
+ * @param[in]  first    First transmitter (0-based).
+ * @param[in]  count    Number of transmitters, at least 1.
+ * @param[out] subset   Source set of the copied transmitters; free with destroyCsemSourceSet().
+ *
+ * @return PetscErrorCode PETSC_SUCCESS on success,
+ *         or a PETSc error code otherwise.
+ */
+PetscErrorCode extractCsemTransmitters(const CsemSourceSet *sources, PetscInt first, PetscInt count, CsemSourceSet *subset);
+
+/**
  * @brief Prints the header of the source table of the run report.
  *
  * @param[in] comm  Communicator (rank 0 prints).
@@ -192,8 +205,9 @@ PetscErrorCode logCsemSourceTableHeader(MPI_Comm comm, const char *lead);
 
 /**
  * @brief Prints the source-table row of one transmitter: type, number of
- *        records, center of the record positions, current and summed length
- *        (area for magnetic dipoles).
+ *        records, center of the record positions, current, summed length
+ *        (area for magnetic dipoles) and, for a single record, dip and
+ *        azimuth.
  *
  * @param[in] comm     Communicator (rank 0 prints).
  * @param[in] lead     Text of the columns printed before the row, with its
@@ -210,9 +224,8 @@ PetscErrorCode logCsemSourceTableRow(MPI_Comm comm, const char *lead, const Csem
 /**
  * @brief Prints the transmitters of a source set in the run report.
  *
- * The number of transmitters and of records by kind, followed by one
- * subsection per transmitter, or one table row per transmitter when there are
- * more than 8.
+ * The number of transmitters and of records by kind, followed by one table
+ * row per transmitter (logCsemSourceTableRow).
  *
  * @param[in] sources  Source set.
  *

@@ -126,7 +126,7 @@ def test_standard_errors(tmp_path, h5py_mod):
     double = tmp_path / "err2.h5"
     _with_errors(h5py_mod, double, 2.0)
     proc, out = _run(tmp_path, double, "err2", ["-im_max_iter", "0"])
-    assert "/observed/Ex_error, floor error level x |d|" in proc.stdout
+    assert "max(error, error level x |d|), error from /observed/Ex_error" in proc.stdout
     np.testing.assert_allclose(_rms(h5py_mod, out), 0.5 * np.asarray(rms_ref), rtol=1e-10)
 
     nan = tmp_path / "err_nan.h5"

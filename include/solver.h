@@ -21,6 +21,9 @@ typedef struct {
   PetscInt           its;        /**< KSP iterations (last right-hand side). */
   KSPConvergedReason reason;     /**< KSP converged reason (last right-hand side). */
   char               solver[64]; /**< Solver name (getSolverName). */
+  PetscInt           numRhs;     /**< Right-hand sides. */
+  PetscLogDouble     tSetup;     /**< Wall time of KSPSetUp (s): factorization or preconditioner setup. */
+  PetscLogDouble     tSolve;     /**< Wall time of KSPMatSolve (s). */
 } SolveInfo;
 
 /**
@@ -39,7 +42,8 @@ typedef struct {
  * @param[in]  order  Nedelec basis order (registered with the gradient in PCBDDC).
  * @param[in]  primalVertices  Optional PCBDDC primal vertices (may be NULL).
  * @param[out] X     Solution matrix, created internally (caller destroys).
- * @param[out] info  Iterations, converged reason and solver name.
+ * @param[out] info  Iterations, converged reason, solver name, right-hand
+ *                   sides and the setup and solve times.
  *
  * @return PetscErrorCode PETSC_SUCCESS on success,
  *         or a PETSc error code otherwise.
@@ -60,6 +64,20 @@ PetscErrorCode solveMaxwellSystem(const DM dm, const Mat A, const Mat B, const M
  *         or a PETSc error code otherwise.
  */
 PetscErrorCode getSolverName(KSP ksp, char name[], size_t len);
+
+/**
+ * @brief Converged reason of a KSP; for KSP_DIVERGED_PC_FAILED also the PC
+ *        failure and, with a MUMPS factorization, INFOG(1) and INFOG(2)
+ *        (e.g. "DIVERGED_PC_FAILED, FACTOR_OUTMEMORY, MUMPS INFOG(1) = -9, INFOG(2) = 1234").
+ *
+ * @param[in]  ksp   KSP after a solve.
+ * @param[out] text  Description.
+ * @param[in]  len   Size of @p text.
+ *
+ * @return PetscErrorCode PETSC_SUCCESS on success,
+ *         or a PETSc error code otherwise.
+ */
+PetscErrorCode describeKspReason(KSP ksp, char text[], size_t len);
 
 /**
  * @brief Configures `ksp`'s PC as PCBDDC with the discrete-gradient hint, if
