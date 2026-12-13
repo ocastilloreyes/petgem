@@ -103,6 +103,10 @@ PetscErrorCode beginKernelRun(int *argc, char ***argv, const char help[], const 
                      petgemTeams()->numTeams, worldSize / petgemTeams()->numTeams, worldSize, petgemTeams()->numUnits,
                      unitNames[petgemTeams()->units], petgemTeams()->minRanks));
   }
+  if (!run->helpRequested && !petgemTeams()->aligned)
+    PetscCall(logWarning(
+        PETSC_COMM_WORLD,
+        "A socket holds ranks of more than one team: use whole sockets per team (srun --distribution=block:block --hint=nomultithread)"));
   extraeEvent(0);
 
   PetscFunctionReturn(PETSC_SUCCESS);

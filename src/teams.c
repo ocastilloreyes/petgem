@@ -50,6 +50,7 @@ static PetgemTeams runTeams = {.world    = MPI_COMM_WORLD,
                                .units    = PETGEM_TEAM_UNITS_NONE,
                                .numUnits = 0,
                                .minRanks = 1,
+                               .aligned  = PETSC_TRUE,
                                .ownsMpi  = PETSC_FALSE};
 
 const char *const PetgemScheduleNames[] = {"static", "dynamic"};
@@ -412,6 +413,7 @@ int petgemTeamsSplit(MPI_Comm world, int numTeams, PetgemTeams *teams) {
   teams->teamSize = size / numTeams;
   teams->teamId   = rank / teams->teamSize;
   teams->ownsMpi  = PETSC_FALSE;
+  teams->aligned  = PETSC_TRUE;
   if ((err = MPI_Comm_split(world, teams->teamId, rank, &teams->team)) != MPI_SUCCESS) return err;
   if ((err = MPI_Comm_split(world, (rank % teams->teamSize == 0) ? 0 : MPI_UNDEFINED, rank, &teams->leaders)) != MPI_SUCCESS) return err;
   teams->peers = MPI_COMM_NULL;
@@ -603,7 +605,7 @@ int petgemTeamsInitialize(int *argc, char ***argv, PetgemTeamUnits units) {
 PetscErrorCode petgemTeamsSetup(void) {
   PetscFunctionBeginUser;
   PetscInt  schedule = PETGEM_SCHEDULE_STATIC;
-  PetscBool set, aligned;
+  PetscBool set;
   char      text[64];
   int       value = 0;
 
@@ -625,11 +627,7 @@ PetscErrorCode petgemTeamsSetup(void) {
   }
   if (runTeams.teamId != 0) PetscVFPrintf = silentVFPrintf;
   PetscCall(PetscPushErrorHandler(abortWorldErrorHandler, NULL));
-  PetscCall(petgemTeamsSocketAligned(&runTeams, &aligned));
-  if (!aligned)
-    PetscCall(logWarning(
-        PETSC_COMM_WORLD,
-        "A socket holds ranks of more than one team: use whole sockets per team (srun --distribution=block:block --hint=nomultithread)"));
+  PetscCall(petgemTeamsSocketAligned(&runTeams, &runTeams.aligned));
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 

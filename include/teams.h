@@ -54,6 +54,7 @@ typedef struct {
   int             numUnits; /**< Work units read by -petgem_teams auto; 0 without auto. */
   int             minRanks; /**< Ranks per team at least, for -petgem_teams auto (-petgem_team_min_ranks, default 1). */
   PetscBool       ownsMpi;  /**< PETGEM called MPI_Init and calls MPI_Finalize. */
+  PetscBool       aligned;  /**< Every socket holds ranks of one team only (set by petgemTeamsSetup). */
 } PetgemTeams;
 
 /** @brief Counter shared by the rank teams, held by rank 0 of the world communicator. */
@@ -231,8 +232,8 @@ int petgemTeamsInitialize(int *argc, char ***argv, PetgemTeamUnits units);
  * @brief After PetscInitialize: checks the options database and silences PETSc standard output outside team 0.
  *
  * Fails when -petgem_teams in the options database (for instance from an
- * options file) differs from the value used to split. Warns when a socket
- * holds ranks of more than one team (petgemTeamsSocketAligned). Reads -petgem_team_schedule static|dynamic
+ * options file) differs from the value used to split. Sets aligned with
+ * petgemTeamsSocketAligned. Reads -petgem_team_schedule static|dynamic
  * (default static). With more than one team, a PETSc error prints its
  * message and aborts MPI_COMM_WORLD.
  *
