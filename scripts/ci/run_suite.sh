@@ -30,7 +30,7 @@ case "${suite}" in
   e2e)    bash examples/fm_csem_unit_cube/scripts/build_bundles.sh; export PETGEM_NP="${PETGEM_NP:-2}" ;;
   mms)    bash tests/mms/build_bundle.sh 4; export PETGEM_NP="${PETGEM_NP:-2}" ;;
   mt)     bash tests/mt/build_bundle.sh ;;
-  im)     bash tests/im/build_bundle.sh ;;
+  im)     bash tests/im/build_bundle.sh; bash tests/im_mt/build_bundle.sh ;;
   im_mt)  bash tests/im_mt/build_bundle.sh ;;
   tdcsem) bash tests/tdcsem/build_bundle.sh ;;
   secondary) bash tests/secondary/build_bundle.sh ;;
