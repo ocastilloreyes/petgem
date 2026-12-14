@@ -56,6 +56,16 @@ static PetgemTeams runTeams = {.world    = MPI_COMM_WORLD,
 const char *const PetgemScheduleNames[] = {"static", "dynamic"};
 
 /**
+ * @brief Ends a run stopped before PetscInitialize: flushes the messages, finalizes MPI on every rank and exits with status 1.
+ */
+static void exitWorld(void) {
+  fflush(stderr);
+  MPI_Barrier(MPI_COMM_WORLD);
+  MPI_Finalize();
+  exit(1);
+}
+
+/**
  * @brief Parses a positive int.
  *
  * @param[in]  s      Text.
@@ -288,7 +298,7 @@ static int autoUnits(int argc, char **argv, PetgemTeamUnits units) {
       else
         fprintf(stderr, "PETGEM: -petgem_teams auto cannot read the work units of %s\n", bundle);
     }
-    MPI_Abort(MPI_COMM_WORLD, 1);
+    exitWorld();
   }
   return numUnits;
 }
@@ -580,8 +590,10 @@ int petgemTeamsInitialize(int *argc, char ***argv, PetgemTeamUnits units) {
     runTeams.numUnits = autoUnits(*argc, *argv, units);
     if (findOptionValue(*argc, *argv, "-petgem_team_min_ranks", text, sizeof(text)) && parsePositiveInt(text, &runTeams.minRanks)) {
       MPI_Comm_rank(MPI_COMM_WORLD, &rank);
-      if (rank == 0) fprintf(stderr, "PETGEM: -petgem_team_min_ranks needs a positive integer\n");
-      MPI_Abort(MPI_COMM_WORLD, 1);
+      if (rank == 0) {
+        fprintf(stderr, "PETGEM: -petgem_team_min_ranks needs a positive integer\n");
+      }
+      exitWorld();
     }
     numTeams = petgemTeamsAuto(size, runTeams.numUnits, runTeams.minRanks);
   }
@@ -591,8 +603,10 @@ int petgemTeamsInitialize(int *argc, char ***argv, PetgemTeamUnits units) {
 
     MPI_Comm_rank(MPI_COMM_WORLD, &rank);
     MPI_Comm_size(MPI_COMM_WORLD, &size);
-    if (rank == 0) fprintf(stderr, "PETGEM: %d teams do not divide %d MPI ranks\n", numTeams, size);
-    MPI_Abort(MPI_COMM_WORLD, 1);
+    if (rank == 0) {
+      fprintf(stderr, "PETGEM: %d teams do not divide %d MPI ranks\n", numTeams, size);
+    }
+    exitWorld();
   }
   runTeams.ownsMpi = PETSC_TRUE;
   PETSC_COMM_WORLD = runTeams.team;
