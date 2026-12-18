@@ -22,6 +22,7 @@
 #include "receiver_interp.h"
 #include "solver.h"
 #include "tdcsem.h"
+#include "trace.h"
 
 /** @brief simulation_type tag of fm.tdcsem products. */
 #define PETGEM_SIM_TDCSEM "fm.tdcsem"
@@ -565,6 +566,7 @@ PetscErrorCode advanceTdStep(const TdStepper *stepper, Mat Ms, Mat B0, const TdP
   PetscInt           numRhs, its;
   KSPConvergedReason reason;
 
+  traceBeginOperation(TRACE_OP_RHS);
   PetscCall(MatCopy(E0, Enext, SAME_NONZERO_PATTERN));
   PetscCall(MatScale(Enext, a[1]));
   if (a[2] != 0.0) PetscCall(MatAXPY(Enext, a[2], E1, SAME_NONZERO_PATTERN));
@@ -579,9 +581,14 @@ PetscErrorCode advanceTdStep(const TdStepper *stepper, Mat Ms, Mat B0, const TdP
   }
   PetscCall(MatScale(R, -MU / dt));
   if (ds != 0.0) PetscCall(MatAXPY(R, ds / dt, B0, SAME_NONZERO_PATTERN));
+  traceEndOperation();
 
+  traceBeginOperation(TRACE_OP_FORWARD_SOLVE);
   PetscCall(KSPMatSolve(stepper->ksp, R, Enext));
+  traceEndOperation();
   PetscCall(KSPGetIterationNumber(stepper->ksp, &its));
+  traceEvent(TRACE_TYPE_KSP_ITS, (unsigned long long)its);
+  traceEvent(TRACE_TYPE_NUM_RHS, (unsigned long long)numRhs);
   PetscCall(KSPGetConvergedReason(stepper->ksp, &reason));
   if (reason < 0) {
     char text[256];
@@ -631,6 +638,7 @@ PetscErrorCode recordTdSample(TdOutput *out, Mat E, PetscReal t) {
   }
   out->times[out->numTimes] = t;
 
+  traceBeginOperation(TRACE_OP_INTERPOLATION);
   for (PetscInt i = 0; i < out->numSources; i++) {
     Vec x;
     PetscCall(MatDenseGetColumnVecRead(E, i, &x));
@@ -644,6 +652,7 @@ PetscErrorCode recordTdSample(TdOutput *out, Mat E, PetscReal t) {
       PetscCall(VecRestoreArrayRead(out->fields[comp], &a));
     }
   }
+  traceEndOperation();
   out->numTimes++;
 
   PetscFunctionReturn(PETSC_SUCCESS);

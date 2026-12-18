@@ -131,6 +131,7 @@ endif
 SHARED_SRCS := src/common.c \
                src/teams.c \
                src/tasks.c \
+               src/trace.c \
                src/runtime.c \
                src/io.c \
                src/grid.c \

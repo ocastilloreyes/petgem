@@ -23,6 +23,7 @@
 #include "mt.h"
 #include "mt_transfer.h"
 #include "receiver_interp.h"
+#include "trace.h"
 
 /* Per-face record gathered for the 1D profile: zlo, zhi, sigma, h */
 #define MT_FACE_RECORD 4
@@ -171,6 +172,7 @@ PetscErrorCode loadMtFrequencies(const PetgemParams *params, PetscInt *numFreqs,
   Vec                freq;
   const PetscScalar *arr;
 
+  traceBeginOperation(TRACE_OP_HDF5_READ);
   PetscCall(PetscViewerHDF5Open(PETSC_COMM_SELF, params->inputFile, FILE_MODE_READ, &viewer));
   PetscCall(PetscViewerHDF5PushGroup(viewer, "/mt"));
   PetscCall(VecCreate(PETSC_COMM_SELF, &freq));
@@ -178,6 +180,7 @@ PetscErrorCode loadMtFrequencies(const PetgemParams *params, PetscInt *numFreqs,
   PetscCall(VecLoad(freq, viewer));
   PetscCall(PetscViewerHDF5PopGroup(viewer));
   PetscCall(PetscViewerDestroy(&viewer));
+  traceEndOperation();
 
   PetscCall(VecGetSize(freq, numFreqs));
   PetscCall(PetscMalloc1(*numFreqs, freqs));
@@ -386,6 +389,7 @@ PetscErrorCode buildMt1DProfile(const DM dm, const Vec conductivity, IS faces, c
  */
 PetscErrorCode solveMt1D(const Mt1DProfile *profile, const MtParams *mtParams, Mt1DField *field) {
   PetscFunctionBeginUser;
+  traceBeginOperation(TRACE_OP_1D_SOLVE);
 
   const PetscScalar iomegamu = iOmegaMu(mtParams->frequency);
   PetscInt         *numElements, numNodes = 1;
@@ -443,6 +447,7 @@ PetscErrorCode solveMt1D(const Mt1DProfile *profile, const MtParams *mtParams, M
   }
 
   PetscCall(PetscFree4(lower, diag, upper, rhs));
+  traceEndOperation();
 
   PetscFunctionReturn(PETSC_SUCCESS);
 }
@@ -492,6 +497,7 @@ PetscErrorCode evalMt1DField(const Mt1DField *field, const PetscReal z, PetscSca
 PetscErrorCode assembleMtBoundaryRhs(const PetscReal frequency, const DM dm, const Grid *grid, IS faces, const MtBoxFace *tags,
                                      const Mt1DField *field, Mat *B) {
   PetscFunctionBeginUser;
+  traceBeginOperation(TRACE_OP_RHS);
 
   /* Variables declaration */
   Cell              cell;
@@ -604,6 +610,7 @@ PetscErrorCode assembleMtBoundaryRhs(const PetscReal frequency, const DM dm, con
   for (PetscInt k = 0; k < MT_NUM_POLARIZATIONS; k++) {
     PetscCall(PetscFree(closureRhs[k]));
   }
+  traceEndOperation();
 
   PetscFunctionReturn(PETSC_SUCCESS);
 }
@@ -661,7 +668,11 @@ PetscErrorCode computeMtResponses(const PetgemParams *params, const MtParams *mt
   MPI_Comm                      comm = PetscObjectComm((PetscObject)dm);
 
   /* E and H at the receivers for each polarization */
+  traceBeginStep(TRACE_STEP_RECEIVER_OPS);
   PetscCall(buildReceiverInterpolationMatrices(receivers, dm, grid, &Q));
+  traceEndStep();
+  traceBeginStep(TRACE_STEP_RESPONSES);
+  traceBeginOperation(TRACE_OP_INTERPOLATION);
   for (PetscInt k = 0; k < MT_NUM_POLARIZATIONS; k++) {
     Vec x;
     PetscCall(createReceiverFields(&Q, fields[k]));
@@ -669,6 +680,7 @@ PetscErrorCode computeMtResponses(const PetgemParams *params, const MtParams *mt
     PetscCall(interpolateReceiverFields(&Q, x, constFactor, fields[k]));
     PetscCall(MatDenseRestoreColumnVecRead(X, k, &x));
   }
+  traceEndOperation();
   PetscCall(destroyReceiverInterpolationMatrices(&Q));
 
   for (PetscInt comp = 0; comp < 4; comp++) {
@@ -677,9 +689,14 @@ PetscErrorCode computeMtResponses(const PetgemParams *params, const MtParams *mt
     PetscCall(createNamedLike(fields[0][0], tensorNames[comp], &phi[comp]));
   }
   for (PetscInt comp = 0; comp < 2; comp++) PetscCall(createNamedLike(fields[0][0], tipperNames[comp], &T[comp]));
+  traceBeginOperation(TRACE_OP_TRANSFER);
   PetscCall(computeImpedance(fields, omega, Z, rho, phi, T));
+  traceEndOperation();
+  traceEndStep();
 
   /* Single output file: {output_dir}/{output_filename}.h5 */
+  traceBeginStep(TRACE_STEP_OUTPUT_FILE);
+  traceBeginOperation(TRACE_OP_HDF5_WRITE);
   PetscCall(buildOutputPath(params, ".h5", outFileName, sizeof(outFileName)));
   PetscCall(PetscViewerHDF5Open(comm, outFileName, FILE_MODE_WRITE, &viewer));
   PetscCall(writeRunProvenance(viewer, params, PETGEM_SIM_MT));
@@ -692,6 +709,8 @@ PetscErrorCode computeMtResponses(const PetgemParams *params, const MtParams *mt
   PetscCall(viewGroup(viewer, "/phase", phi, 4));
   PetscCall(viewGroup(viewer, "/tipper", T, 2));
   PetscCall(PetscViewerDestroy(&viewer));
+  traceEndOperation();
+  traceEndStep();
 
   for (PetscInt k = 0; k < MT_NUM_POLARIZATIONS; k++) PetscCall(destroyReceiverFields(fields[k]));
   for (PetscInt comp = 0; comp < 4; comp++) {

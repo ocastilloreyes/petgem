@@ -182,6 +182,8 @@ jobs:
           bash scripts/ci/check_release.sh
       - name: Build with Extrae
         run: make -j2 USE_EXTRAE=1 all
+      - name: Extrae smoke
+        run: bash tests/extrae/smoke.sh build
       - name: Install the Python package
         run: |
           pip install --no-deps --editable .

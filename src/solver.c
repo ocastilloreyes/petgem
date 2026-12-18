@@ -19,6 +19,7 @@
 #include "common.h"
 #include "io.h"
 #include "solver.h"
+#include "trace.h"
 
 /**
  * @brief Cross-checks a primal index set against the operator.
@@ -305,9 +306,13 @@ PetscErrorCode solveMaxwellSystem(const DM dm, const Mat A, const Mat B, const M
   PetscCall(MatGetVecType(A, &vtype));
   PetscCall(MatCreateDenseFromVecType(comm, vtype, m, n, M, N, m, NULL, X));
   PetscCall(PetscTime(&t0));
+  traceBeginOperation(TRACE_OP_SOLVER_SETUP);
   PetscCall(KSPSetUp(ksp));
+  traceEndOperation();
   PetscCall(PetscTime(&t1));
+  traceBeginOperation(TRACE_OP_FORWARD_SOLVE);
   PetscCall(KSPMatSolve(ksp, B, *X));
+  traceEndOperation();
   PetscCall(PetscTime(&t2));
   info->numRhs = N;
   info->tSetup = t1 - t0;
@@ -315,6 +320,8 @@ PetscErrorCode solveMaxwellSystem(const DM dm, const Mat A, const Mat B, const M
 
   PetscCall(KSPGetIterationNumber(ksp, &info->its));
   PetscCall(KSPGetConvergedReason(ksp, &info->reason));
+  traceEvent(TRACE_TYPE_KSP_ITS, (unsigned long long)info->its);
+  traceEvent(TRACE_TYPE_NUM_RHS, (unsigned long long)N);
   PetscCall(getSolverName(ksp, info->solver, sizeof(info->solver)));
   if (info->reason < 0) {
     char text[256];

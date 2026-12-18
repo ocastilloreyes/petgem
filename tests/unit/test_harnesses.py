@@ -31,6 +31,8 @@
                              petgemCounter* values over rounds
     tasks     test_tasks     petgemTasks*: tasks per frequency, LPT owners,
                              reassignment threshold
+    trace     test_trace     trace* labels: every type labelled, distinct
+                             value labels of phase, step and operation
 
 Each harness prints "<n> failures" and exits non-zero on failure.
 """
@@ -52,6 +54,7 @@ CASES = [
     ("test_smoother", [1], [1, 3]),
     ("test_teams",   [1], [1, 3, 4]),
     ("test_tasks",    [1], [1]),
+    ("test_trace",    [1], [1]),
 ]
 
 PARAMS = [pytest.param(name, order, nprocs, id=f"{name}-p{order}-np{nprocs}")

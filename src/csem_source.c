@@ -19,6 +19,7 @@
 #include "csem.h"
 #include "fem.h"
 #include "grid.h"
+#include "trace.h"
 
 /** @brief Barycentric tolerance of a segment parallel to a face plane of a cell. */
 #define CSEM_WIRE_BARY_TOL 1.0e-10
@@ -500,6 +501,7 @@ PetscErrorCode assembleCsemRhs(const CsemSourceSet sources, const DM dm, const G
   PetscSection     section;
   Vec              b, bcol;
 
+  traceBeginOperation(TRACE_OP_RHS);
   PetscCall(createRhsVector(dm, &b));
   PetscCall(createRhsMatrix(b, sources.numSources, B));
   PetscCall(DMGetLocalSection(dm, &section));
@@ -556,5 +558,6 @@ PetscErrorCode assembleCsemRhs(const CsemSourceSet sources, const DM dm, const G
   PetscCall(destroyBasisValues(&NiCurl));
   PetscCall(destroyBasisValues(&Ni));
   PetscCall(VecDestroy(&b));
+  traceEndOperation();
   PetscFunctionReturn(PETSC_SUCCESS);
 }

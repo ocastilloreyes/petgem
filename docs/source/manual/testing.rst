@@ -154,6 +154,15 @@ Test levels
      - ``fm.csem`` and ``im.csem`` on ``examples/im_csem_block`` with the
        model and layered backgrounds, against the total field; Jacobian
        check with the model background, sensitivity equal to the total field
+   * - Extrae
+     - Event types and labels
+     - 1
+     - C harness ``test_trace.c`` (labels of every type, distinct labels of
+       the phase, step and operation values); ``tests/extrae/smoke.sh``
+       (traces of ``fm.csem``, ``fm.mt``, ``fm.tdcsem`` and ``im.mt`` with 2
+       teams; events and report timers checked by
+       ``tests/extrae/check_trace.py``) in the
+       ``release-check`` job
 
 Levels 4 and 5 stop at order 3: orders 1, 2 and 3 already have edge, face and
 interior dofs, and higher orders only add more of the same. Level 6 runs the

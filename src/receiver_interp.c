@@ -25,6 +25,7 @@
 #include "fem.h"
 #include "grid.h"
 #include "receiver_interp.h"
+#include "trace.h"
 
 /**
  * @brief Decodes a global dof index returned by DMPlexGetClosureIndices
@@ -157,7 +158,9 @@ PetscErrorCode buildReceiverInterpolationMatrices(Vec receivers, const DM dm, co
   Q->numReceivers = size / NUM_DIMENSIONS;
 
   PetscCall(PetscMalloc2(Q->numReceivers, &cellOf, Q->numReceivers, &ownerRank));
+  traceBeginOperation(TRACE_OP_LOCATE);
   PetscCall(locatePoints(dm, receivers, cellOf, ownerRank));
+  traceEndOperation();
   PetscCallMPI(MPI_Comm_size(comm, &commSize));
   for (PetscInt ridx = 0; ridx < Q->numReceivers; ridx++)
     if (ownerRank[ridx] == commSize) numOutside++;

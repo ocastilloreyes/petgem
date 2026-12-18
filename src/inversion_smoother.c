@@ -18,6 +18,7 @@
 #include "grid.h"
 #include "inversion.h"
 #include "inversion_internal.h"
+#include "trace.h"
 
 /**
  * @brief Appends a value to a growable array.
@@ -503,6 +504,7 @@ PetscErrorCode buildNotFixedMask(const NeighborGraph *graph, DM dmInversion, con
 PetscErrorCode applyLogToSigma(DM dmInversion, DM dmConductivity, const Vec X, const Vec X0, Vec sigmaModel, const Grid *grid,
                                const NeighborGraph *graph) {
   PetscFunctionBeginUser;
+  traceBeginOperation(TRACE_OP_MODEL_UPDATE);
   PetscSection       sec, secInv;
   Vec                xLocal, x0Local;
   const PetscScalar *x, *x0;
@@ -538,6 +540,7 @@ PetscErrorCode applyLogToSigma(DM dmInversion, DM dmConductivity, const Vec X, c
   PetscCall(VecRestoreArrayRead(xLocal, &x));
   PetscCall(DMRestoreLocalVector(dmInversion, &xLocal));
   PetscCall(DMRestoreLocalVector(dmInversion, &x0Local));
+  traceEndOperation();
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 

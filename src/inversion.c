@@ -41,6 +41,7 @@
 #include "io.h"
 #include "lbfgs.h"
 #include "solver.h"
+#include "trace.h"
 
 static PetscErrorCode storePrediction(InversionContext *c, PetscInt k, VecScatter toZero, Vec preAll, PetscScalar *dPre);
 
@@ -262,6 +263,8 @@ PetscErrorCode solveRhsBlock(InversionContext *c, KSP ksp, Mat rhs, Mat sol) {
   PetscCall(KSPGetIterationNumber(ksp, &its));
   PetscCall(KSPGetConvergedReason(ksp, &reason));
   PetscCall(MatGetSize(rhs, NULL, &numRhs));
+  traceEvent(TRACE_TYPE_KSP_ITS, (unsigned long long)its);
+  traceEvent(TRACE_TYPE_NUM_RHS, (unsigned long long)numRhs);
   c->numSolves += numRhs;
   if (reason < 0 && c->failReason == 0) {
     char text[256];
@@ -357,6 +360,7 @@ static PetscErrorCode interpolateFields(InversionContext *c, PetscInt k) {
   PetscFunctionBeginUser;
   const InversionRhsProvider *rhs = &c->problem->rhs;
 
+  traceBeginOperation(TRACE_OP_INTERPOLATION);
   for (PetscInt col = 0; col < c->numColumns; col++) {
     Vec x;
     PetscCall(MatDenseGetColumnVecRead(c->X, col, &x));
@@ -368,6 +372,7 @@ static PetscErrorCode interpolateFields(InversionContext *c, PetscInt k) {
     PetscCall(MatDenseRestoreColumnVecRead(c->X, col, &x));
   }
   if (rhs->addReceiverPrimary) PetscCall(rhs->addReceiverPrimary(rhs->ctx, c, k));
+  traceEndOperation();
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
@@ -386,8 +391,10 @@ static PetscErrorCode interpolateFields(InversionContext *c, PetscInt k) {
 static PetscErrorCode formFrequencyOperator(InversionContext *c, PetscInt k) {
   PetscFunctionBeginUser;
   if (c->operatorFreq == c->problem->frequencies[k]) PetscFunctionReturn(PETSC_SUCCESS);
+  traceBeginOperation(TRACE_OP_FREQ_OPERATOR);
   PetscCall(MatCopy(c->K, c->A, SAME_NONZERO_PATTERN));
   PetscCall(MatAXPY(c->A, -c->iwmu[k], c->Ms, SAME_NONZERO_PATTERN));
+  traceEndOperation();
   c->operatorFreq = c->problem->frequencies[k];
   c->numOperators++;
   PetscFunctionReturn(PETSC_SUCCESS);
@@ -400,10 +407,18 @@ PetscErrorCode forwardFrequency(InversionContext *c, PetscInt k) {
   PetscFunctionBeginUser;
   PetscLogDouble t0;
 
+  traceEvent(TRACE_TYPE_FREQUENCY, (unsigned long long)(k + 1));
   PetscCall(PetscTime(&t0));
   PetscCall(formFrequencyOperator(c, k));
   PetscCall(addElapsed(t0, &c->tAssembly));
+  PetscCall(PetscTime(&t0));
+  traceBeginOperation(TRACE_OP_SOLVER_SETUP);
+  PetscCall(KSPSetUp(c->ksp));
+  traceEndOperation();
+  PetscCall(addElapsed(t0, &c->tSolver));
+  traceBeginOperation(TRACE_OP_FORWARD_SOLVE);
   PetscCall(solveRhsBlock(c, c->ksp, c->B[k], c->X));
+  traceEndOperation();
   PetscCall(interpolateFields(c, k));
   PetscFunctionReturn(PETSC_SUCCESS);
 }
@@ -426,10 +441,12 @@ static PetscErrorCode adjointSources(InversionContext *c, PetscInt k, PetscReal 
   PetscFunctionBeginUser;
   const InversionProblem *problem = c->problem;
 
+  traceBeginOperation(TRACE_OP_MISFIT);
   for (PetscInt col = 0; col < c->numColumns; col++)
     for (PetscInt fld = 0; fld < NUM_RECEIVER_FIELDS; fld++)
       if (c->adjSrc[col][fld]) PetscCall(VecZeroEntries(c->adjSrc[col][fld]));
   PetscCall(problem->data.misfit(problem->data.ctx, c, k, PETSC_TRUE, misfit, chi2));
+  traceEndOperation();
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
@@ -452,6 +469,7 @@ static PetscErrorCode adjointFrequency(InversionContext *c, PetscInt k) {
   const InversionProblem *problem = c->problem;
   Vec                     xLocal[IM_MAX_RHS_COLUMNS], nxLocal[IM_MAX_RHS_COLUMNS];
 
+  traceBeginOperation(TRACE_OP_RHS);
   for (PetscInt col = 0; col < c->numColumns; col++) {
     PetscBool first = PETSC_TRUE;
     Vec       nB;
@@ -467,9 +485,13 @@ static PetscErrorCode adjointFrequency(InversionContext *c, PetscInt k) {
     }
     PetscCall(MatDenseRestoreColumnVecWrite(c->NB, col, &nB));
   }
+  traceEndOperation();
+  traceBeginOperation(TRACE_OP_ADJOINT_SOLVE);
   PetscCall(solveRhsBlock(c, c->ksp, c->NB, c->NX));
+  traceEndOperation();
 
   /* Constrained dofs: 0 for x and nx, the provider's primary field for x + E_p,h */
+  traceBeginOperation(TRACE_OP_GRADIENT);
   for (PetscInt col = 0; col < c->numColumns; col++) {
     Vec x, nx;
 
@@ -490,6 +512,7 @@ static PetscErrorCode adjointFrequency(InversionContext *c, PetscInt k) {
     PetscCall(DMRestoreLocalVector(c->dm, &xLocal[col]));
     PetscCall(DMRestoreLocalVector(c->dm, &nxLocal[col]));
   }
+  traceEndOperation();
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
@@ -661,12 +684,14 @@ static PetscErrorCode addAnisotropyTerm(const InversionContext *c, Vec X, PetscI
  */
 static PetscErrorCode dataGradient(InversionContext *c, Vec G) {
   PetscFunctionBeginUser;
+  traceBeginOperation(TRACE_OP_GRADIENT);
   PetscCall(applyLogRhoChainRule(c, c->DfDm));
   PetscCall(VecPointwiseMult(c->DfDm, c->DfDm, c->notFixedMaskLocal));
   PetscCall(applyGraphSmoothingTranspose(c->graph, c->DfDm));
   PetscCall(VecScale(c->DfDm, 1.0 / (PetscReal)c->numData));
   PetscCall(VecZeroEntries(G));
   PetscCall(DMLocalToGlobal(c->dmInversion, c->DfDm, ADD_VALUES, G));
+  traceEndOperation();
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
@@ -689,6 +714,7 @@ static PetscErrorCode assembleGradient(InversionContext *c, Vec X, PetscInt numP
   PetscFunctionBeginUser;
   PetscScalar xDot;
 
+  traceBeginOperation(TRACE_OP_REGULARIZATION);
   PetscCall(VecDot(X, X, &xDot));
   *regTerm = c->imParams->lambda * PetscRealPart(xDot) / (PetscReal)numParams;
   PetscCall(VecAXPY(G, 2.0 * c->imParams->lambda / (PetscReal)numParams, X));
@@ -698,6 +724,7 @@ static PetscErrorCode assembleGradient(InversionContext *c, Vec X, PetscInt numP
     *regTerm += term;
   }
   PetscCall(VecPointwiseMult(G, G, c->notFixedMaskGlobal));
+  traceEndOperation();
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
@@ -736,6 +763,7 @@ static PetscErrorCode shareModel(InversionContext *c, Vec X) {
   PetscFunctionBeginUser;
   PetscScalar none = 0.0;
 
+  traceBeginOperation(TRACE_OP_TEAM_EXCHANGE);
   if (petgemTeams()->teamId == 0) {
     const PetscScalar *x;
     PetscCall(VecGetArrayRead(X, &x));
@@ -749,6 +777,7 @@ static PetscErrorCode shareModel(InversionContext *c, Vec X) {
     PetscCall(PetscSFBcastEnd(c->cellSF, MPIU_SCALAR, &none, x, MPI_REPLACE));
     PetscCall(VecRestoreArray(X, &x));
   }
+  traceEndOperation();
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
@@ -766,7 +795,9 @@ PetscErrorCode beginTaskRound(InversionContext *c) {
     PetscLogDouble t0;
 
     PetscCall(PetscTime(&t0));
+    traceBeginOperation(TRACE_OP_TEAM_EXCHANGE);
     if (teams->leaders != MPI_COMM_NULL) PetscCallMPI(MPI_Barrier(teams->leaders));
+    traceEndOperation();
     PetscCall(addElapsed(t0, &c->tTeamWait));
   }
   for (PetscInt t = 0; t < c->numTasks; t++) {
@@ -793,7 +824,9 @@ PetscErrorCode nextTask(InversionContext *c, PetscInt *t) {
     *t = (c->taskPos < c->numTasks) ? c->taskPos++ : -1;
     PetscFunctionReturn(PETSC_SUCCESS);
   }
+  traceBeginOperation(TRACE_OP_TEAM_EXCHANGE);
   PetscCall(petgemCounterNext(&c->counter, &value));
+  traceEndOperation();
   i = value - c->roundBase;
   PetscCheck(i >= 0 && i < c->numTasks + teams->numTeams, PETSC_COMM_SELF, PETSC_ERR_PLIB,
              "Task counter %lld outside the round [%lld, %lld)", value, c->roundBase, c->roundBase + c->numTasks + teams->numTeams);
@@ -888,6 +921,7 @@ static PetscErrorCode combineTeams(InversionContext *c, Vec G, PetscReal *misfit
   PetscLogDouble     t0;
 
   PetscCall(PetscTime(&t0));
+  traceBeginOperation(TRACE_OP_TEAM_EXCHANGE);
   PetscCall(reduceToTeamZero(c, G));
   PetscCall(sumOverTeams(sums, 2));
   PetscCallMPI(MPI_Allreduce(MPI_IN_PLACE, its, 2, MPIU_INT, MPI_MIN, teams->peers));
@@ -903,6 +937,7 @@ static PetscErrorCode combineTeams(InversionContext *c, Vec G, PetscReal *misfit
   if (teams->schedule == PETGEM_SCHEDULE_STATIC) {
     PetscCall(petgemTasksUpdate(c->numTasks, c->tasks, teams->numTeams, &c->balance));
   }
+  traceEndOperation();
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
@@ -1002,6 +1037,7 @@ static PetscErrorCode probeDataHessian(InversionContext *c, Vec X, Vec diag, Vec
         c->probe = 0;
         PetscCall(VecZeroEntries(c->DfDm));
         PetscCall(adjointFrequency(c, k));
+        traceBeginOperation(TRACE_OP_GRADIENT);
         PetscCall(applyLogRhoChainRule(c, c->DfDm));
         PetscCall(VecPointwiseMult(c->DfDm, c->DfDm, c->notFixedMaskLocal));
         PetscCall(applyGraphSmoothingTranspose(c->graph, c->DfDm));
@@ -1019,6 +1055,7 @@ static PetscErrorCode probeDataHessian(InversionContext *c, Vec X, Vec diag, Vec
           PetscCall(VecRestoreArray(accCross, &a));
           PetscCall(VecRestoreArrayRead(c->DfDm, &y));
         }
+        traceEndOperation();
       }
     }
     PetscCall(addElapsed(t1, &c->tBusy));
@@ -1033,8 +1070,10 @@ static PetscErrorCode probeDataHessian(InversionContext *c, Vec X, Vec diag, Vec
     PetscCall(DMRestoreLocalVector(c->dmInversion, &accCross));
   }
   PetscCall(PetscTime(&tWait));
+  traceBeginOperation(TRACE_OP_TEAM_EXCHANGE);
   PetscCall(reduceToTeamZero(c, diag));
   if (cross) PetscCall(reduceToTeamZero(c, cross));
+  traceEndOperation();
   PetscCall(addElapsed(tWait, &c->tTeamWait));
   c->numPrecondSolves += c->numSolves - solves0;
   PetscFunctionReturn(PETSC_SUCCESS);
@@ -1058,17 +1097,26 @@ static PetscErrorCode serveTeamZero(InversionContext *c, Vec X) {
     PetscReal misfit, chi2;
     int       command;
 
+    traceBeginStep(TRACE_STEP_TEAM_SERVICE);
+    traceBeginOperation(TRACE_OP_TEAM_EXCHANGE);
     PetscCallMPI(MPI_Bcast(&command, 1, MPI_INT, 0, petgemTeams()->world));
+    traceEndOperation();
+    traceEndStep();
     if (command == TEAMS_STOP) break;
     if (command == TEAMS_EVAL) {
       c->numEvals++;
+      traceEvent(TRACE_TYPE_EVALUATION, (unsigned long long)c->numEvals);
+      traceBeginStep(TRACE_STEP_OBJECTIVE);
       PetscCall(evaluateDataTerm(c, X, G, &misfit, &chi2));
+      traceEndStep();
     } else {
       Vec cross = NULL;
 
       PetscCheck(command == TEAMS_PROBE && c->hessDiag, PETSC_COMM_SELF, PETSC_ERR_PLIB, "Unknown team command %d", command);
       if (c->h0Cross) PetscCall(DMGetGlobalVector(c->dmInversion, &cross));
+      traceBeginStep(TRACE_STEP_HESSIAN);
       PetscCall(probeDataHessian(c, X, c->hessDiag, cross));
+      traceEndStep();
       if (cross) PetscCall(DMRestoreGlobalVector(c->dmInversion, &cross));
     }
   }
@@ -1274,6 +1322,7 @@ static PetscErrorCode inversionObjGrad(void *ctx, Vec X, PetscReal *F, Vec G, Pe
   PetscInt          numParams;
 
   c->numEvals++;
+  traceEvent(TRACE_TYPE_EVALUATION, (unsigned long long)c->numEvals);
 
   PetscCall(evaluateDataTerm(c, X, G, &misfit, &chi2));
 
@@ -1412,7 +1461,9 @@ PetscErrorCode collectPrediction(InversionContext *c, PetscInt k, VecScatter toZ
   const InversionDataFunctional *data = &c->problem->data;
   PetscReal                      m, x2;
 
+  traceBeginOperation(TRACE_OP_MISFIT);
   PetscCall(data->misfit(data->ctx, c, k, PETSC_FALSE, &m, &x2));
+  traceEndOperation();
   *chi2 += x2;
   PetscCall(storePrediction(c, k, toZero, preAll, dPre));
   PetscFunctionReturn(PETSC_SUCCESS);
@@ -1439,7 +1490,7 @@ static PetscErrorCode predictData(InversionContext *c, PetscScalar **dPre, Petsc
   VecScatter                     toZero;
   Vec                            preAll;
   KSPConvergedReason             reason;
-  PetscLogDouble                 tWait;
+  PetscLogDouble                 tWait, t0;
 
   PetscCallMPI(MPI_Comm_rank(PetscObjectComm((PetscObject)c->dm), &rank));
   *dPre = NULL;
@@ -1454,9 +1505,24 @@ static PetscErrorCode predictData(InversionContext *c, PetscScalar **dPre, Petsc
     if (t < 0) break;
     for (PetscInt j = c->tasks[t].first; j < c->tasks[t].first + c->tasks[t].count; j++) {
       const PetscInt k = c->order[j];
+      PetscInt       its, numRhs;
 
+      traceEvent(TRACE_TYPE_FREQUENCY, (unsigned long long)(k + 1));
+      PetscCall(PetscTime(&t0));
       PetscCall(formFrequencyOperator(c, k));
+      PetscCall(addElapsed(t0, &c->tAssembly));
+      PetscCall(PetscTime(&t0));
+      traceBeginOperation(TRACE_OP_SOLVER_SETUP);
+      PetscCall(KSPSetUp(c->ksp));
+      traceEndOperation();
+      traceBeginOperation(TRACE_OP_FORWARD_SOLVE);
       PetscCall(KSPMatSolve(c->ksp, c->B[k], c->X));
+      traceEndOperation();
+      PetscCall(addElapsed(t0, &c->tSolver));
+      PetscCall(KSPGetIterationNumber(c->ksp, &its));
+      PetscCall(MatGetSize(c->B[k], NULL, &numRhs));
+      traceEvent(TRACE_TYPE_KSP_ITS, (unsigned long long)its);
+      traceEvent(TRACE_TYPE_NUM_RHS, (unsigned long long)numRhs);
       PetscCall(KSPGetConvergedReason(c->ksp, &reason));
       if (reason < 0 && c->failReason == 0) c->failReason = reason;
       PetscCall(interpolateFields(c, k));
@@ -1466,8 +1532,10 @@ static PetscErrorCode predictData(InversionContext *c, PetscScalar **dPre, Petsc
   PetscCall(VecScatterDestroy(&toZero));
   PetscCall(VecDestroy(&preAll));
   PetscCall(PetscTime(&tWait));
+  traceBeginOperation(TRACE_OP_TEAM_EXCHANGE);
   PetscCall(sumOverTeams(&chi2, 1));
   PetscCall(reducePrediction(c, *dPre));
+  traceEndOperation();
   PetscCall(addElapsed(tWait, &c->tTeamWait));
   *rms = PetscSqrtReal(chi2 / (PetscReal)c->numData);
   PetscFunctionReturn(PETSC_SUCCESS);
@@ -1827,6 +1895,7 @@ static PetscErrorCode runJacobian(InversionContext *c, Vec X, PetscLogDouble t0,
   Vec             sens = NULL;
 
   PetscCall(PetscTime(&t1));
+  traceBeginStep(TRACE_STEP_JACOBIAN);
   PetscCall(PetscMemzero(&post, sizeof(post)));
   {
     PetscInt  numData;
@@ -1839,16 +1908,21 @@ static PetscErrorCode runJacobian(InversionContext *c, Vec X, PetscLogDouble t0,
   PetscCall(logJacobian(c, &J));
   PetscCall(logKvf(comm, "RMS of predicted data", "%.4f", (double)rmsPre));
   if (imParams->jacobianCheck) PetscCall(runJacobianCheck(c, &J, &adjointError, fdError));
+  traceEndStep();
   if (petgemTeams()->teamId != 0) {
     PetscCall(PetscTime(&t2));
   } else {
+    traceBeginStep(TRACE_STEP_POSTERIOR);
     PetscCall(DMCreateGlobalVector(c->dmInversion, &sens));
     PetscCall(jacobianSensitivity(&J, sens));
     if (imParams->posterior) {
       PetscCall(computePosterior(c, &J, &post));
       PetscCall(logPosterior(c, &J, &post));
     }
+    traceEndStep();
     PetscCall(PetscTime(&t2));
+
+    traceBeginStep(TRACE_STEP_OUTPUT_FILE);
 
     PetscCall(writeJacobianResults(c, &J, X, sens, dPre, rmsPre, adjointError, imParams->checkSteps, fdError, numSteps,
                                    imParams->posterior ? &post : NULL));
@@ -1921,6 +1995,7 @@ static PetscErrorCode runJacobian(InversionContext *c, Vec X, PetscLogDouble t0,
       for (PetscInt i = 0; i < numFields; i++) PetscCall(PetscFree(fields[i]));
       PetscCall(PetscFree3(nameBuf, names, fields));
     }
+    traceEndStep();
   }
   PetscCall(PetscTime(&t3));
 
@@ -2050,6 +2125,7 @@ static PetscErrorCode runLbfgs(InversionContext *c, Vec X, PetscLogDouble t0, In
   const PetscLogDouble tOutputLoop = c->tOutput;
 
   /* Model of the last accepted X (a failed line search leaves the rejected trial in conductivity) */
+  traceBeginStep(TRACE_STEP_OUTPUT_FILE);
   PetscCall(applyLogToSigma(c->dmInversion, c->dmConductivity, X, c->X0, c->conductivity, &c->grid, c->graph));
   if (imParams->snapshotInterval > 0 && (c->acceptedIter == 0 || c->acceptedIter % imParams->snapshotInterval != 0)) {
     PetscCall(writeInversionSnapshotVtu(c, c->acceptedIter));
@@ -2059,6 +2135,7 @@ static PetscErrorCode runLbfgs(InversionContext *c, Vec X, PetscLogDouble t0, In
   PetscCall(writeInversionResults(imParams, c->problem, c->dmConductivity, c->conductivity, X, c->cellIndex, c->allRms, result.numIters,
                                   result.numEvals, LbfgsReasons[result.reason], c->gradNorms, c->acceptedIter + 1, c->dPreAccepted,
                                   c->Q->numReceivers, c->rmsAccepted, c->hessDiag));
+  traceEndStep();
   PetscCall(PetscTime(&t3));
 
   stats->tSetup    = t1 - t0;
@@ -2092,6 +2169,7 @@ PetscErrorCode runInversion(const ImParams *imParams, const InversionProblem *pr
   PetscReal                    *allRms, *gradNorms;
 
   PetscCall(PetscTime(&t0));
+  traceBeginStep(TRACE_STEP_INV_SETUP);
   PetscCall(buildNeighborSmoothingGraph(dm, grid, imParams, materialsId, problem->fixedCells, &graph));
   PetscCall(buildReceiverInterpolationMatrices(receivers, dm, grid, &Q));
   PetscCall(VecGetDM(conductivity, &dmConductivity));
@@ -2142,10 +2220,13 @@ PetscErrorCode runInversion(const ImParams *imParams, const InversionProblem *pr
   PetscCall(setupInversionWorkspace(&ctx));
   PetscCall(recordSolveSetup(&ctx, stats));
   if (problem->rhs.log) PetscCall(problem->rhs.log(problem->rhs.ctx, &ctx));
+  traceEndStep();
 
   if (imParams->gradientCheck) {
     PetscCall(PetscTime(&t1));
+    traceBeginStep(TRACE_STEP_GRADIENT_CHECK);
     PetscCall(runGradientCheck(&ctx));
+    traceEndStep();
     PetscCall(PetscTime(&t2));
     stats->tSetup    = t1 - t0;
     stats->tAssembly = ctx.tAssembly;

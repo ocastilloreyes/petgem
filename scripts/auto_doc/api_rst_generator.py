@@ -17,8 +17,9 @@ DOXYGEN_PROJECT = "PETGEM"
 # (page, title, description, headers)
 PAGES = [
     ("kernels", "Kernels and runtime",
-     "Kernel entry points and the run scaffolding they share.",
-     ["kernels.h", "runtime.h"]),
+     "Kernel entry points, the run scaffolding they share and their Extrae "
+     "events.",
+     ["kernels.h", "runtime.h", "trace.h"]),
     ("teams", "Rank teams and task scheduling",
      "Split of the MPI ranks into teams before PETSc starts, automatic team "
      "count, socket alignment, and the static or dynamic assignment of "

@@ -17,6 +17,7 @@
 #include "kernels.h"
 #include "teams.h"
 #include "runtime.h"
+#include "trace.h"
 
 static char imHelp[] = "================================================================\n\
  PETGEM  im.csem  --  CSEM inversion kernel\n\
@@ -133,14 +134,18 @@ int runCsemInverse(int argc, char **argv) {
   /* Load mesh, conductivity, materials, receivers and sources */
   PetscCall(beginPhase(&run, PHASE_LOAD));
   PetscCall(loadModelInputs(&imParams.common, &dm, &conductivity, &materialsId, &receivers));
+  traceBeginStep(TRACE_STEP_SOURCES);
   PetscCall(setupInversionSources(imParams.common.inputFile, &imParams));
   secondary = (csemParams.formulation == CSEM_FORMULATION_SECONDARY) ? PETSC_TRUE : PETSC_FALSE;
   if (secondary) PetscCall(loadCsemBackground(&csemParams, &background));
+  traceEndStep();
   PetscCall(endPhase(&run, PHASE_LOAD));
 
   /* Setup grid */
   PetscCall(beginPhase(&run, PHASE_GRID));
+  traceBeginStep(TRACE_STEP_SPACES);
   PetscCall(setupCsemGrid(imParams.common.order, &dm, &grid));
+  traceEndStep();
   PetscCall(endPhase(&run, PHASE_GRID));
   PetscCall(logGridSummary(dm, &grid, NULL));
   PetscCall(logInversionSummary(&imParams));

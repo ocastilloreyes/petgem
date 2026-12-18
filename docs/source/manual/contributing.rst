@@ -26,7 +26,9 @@ layer or on lower ones:
      - Modules
    * - 0
      - Base
-     - ``constants``, ``common`` (report printing, timers), ``version``
+     - ``constants``, ``common`` (report printing, timers), ``version``,
+       ``teams`` (rank teams), ``tasks`` (frequency tasks of the teams),
+       ``trace`` (Extrae event types, values and labels)
    * - 1
      - Generic I/O
      - ``io``: common parameters, the model part of the bundle, output paths,
@@ -62,8 +64,8 @@ layer or on lower ones:
        (right-hand-side provider and data functional)
    * - 6
      - Application
-     - ``runtime`` (PETSc start-up, timed phases, Extrae events, common report
-       sections), the kernels ``fm_csem``, ``fm_mt``, ``im_csem``, ``im_mt``,
+     - ``runtime`` (PETSc start-up, timed phases and their Extrae events,
+       common report sections), the kernels ``fm_csem``, ``fm_mt``, ``im_csem``, ``im_mt``,
        ``fm_tdcsem``, the dispatcher ``petgem`` and the ``*_main`` entry points
 
 ``csem`` (and ``csem_source``, ``csem_layered``, ``csem_primary``, ``tdcsem``) and ``mt`` (and
@@ -164,7 +166,8 @@ Work is pushed to ``develop``. A release is a pull request from ``develop`` to
 
 #. Raise the version in ``include/version.h``.
 #. Open the pull request. The CI runs every job, checks that the version is
-   greater than every tag, builds with Extrae and installs the Python package.
+   greater than every tag, builds with Extrae, runs the Extrae smoke
+   (``tests/extrae/smoke.sh``) and installs the Python package.
 #. Merge when ``ci-ok`` passes. ``release.yml`` creates the tag and the GitHub
    release of that version.
 

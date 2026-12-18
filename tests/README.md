@@ -18,6 +18,7 @@ C harnesses link against the production sources and the end-to-end tests drive t
 | CSEM | Primary field, secondary right-hand side, receivers on interfaces | 1-3 | C harness `test_csem_primary.c` on 1 and 3 ranks |
 | IM | Neighbor smoother: transpose (dot-product identity), fixed cells, two values per cell, explicit S^2 matrix | - | C harness `test_smoother.c` on 1 and 3 ranks |
 | Teams | Request (N, auto), auto rule, split into teams, cell star forest, shared task counter; frequency tasks, LPT assignment and reassignment | - | C harnesses `test_teams.c` (3 and 4 ranks), `test_tasks.c` |
+| Extrae | Event types and labels; event nesting and report timers in the traces of fm.csem, fm.mt, fm.tdcsem and im.mt | 1 | C harness `test_trace.c`; `extrae/smoke.sh` (CI `release-check`) |
 | CSEM | Response readers, total and secondary fields | - | `unit/test_responses_io.py` |
 | MT | Half-space | 2 | `fm.mt` on 1 and 3 ranks |
 | TD-CSEM | Half-space step-on | 1-2 | `fm.tdcsem` vs empymod (order 2); 1 and 3 ranks (order 1) |
@@ -56,7 +57,7 @@ tests/
 ├── secondary/             secondary-field formulation on im_csem_block: background models, build_bundle.sh
 ├── tdcsem/                TD-CSEM half-space: mesh.geo, inputs, build_bundle.sh, make_reference.py,
 │                          reference/empymod_golden.json, teams
-└── extrae/                Extrae trace configuration
+└── extrae/                Extrae configuration, Paraver configuration, smoke.sh, check_trace.py
 ```
 
 The level 4-5 dataset lives in `examples/fm_csem_unit_cube`; its bundle is built with

@@ -58,6 +58,12 @@ See :doc:`inverse_modeling`.
 ``fm_native`` reads the observed data from an ``fm.csem`` output file, which
 must be given with ``-im_observed_file``. See :doc:`inverse_modeling`.
 
+``Assertion failed in file .../ch4_shm_coll.c`` in a traced run
+****************************************************************
+Intel MPI aborts in an intranode collective of a ``*.extrae`` binary. Set
+``I_MPI_COLL_INTRANODE=pt2pt`` for the run. See :doc:`fd_modeling` (Extrae
+profiling).
+
 Tests are skipped
 *****************
 Tests skip when their binary or input bundle is missing. Build the binaries

@@ -18,6 +18,7 @@
 #include "mt_transfer.h"
 #include "teams.h"
 #include "runtime.h"
+#include "trace.h"
 
 static char imMtHelp[] = "================================================================\n\
  PETGEM  im.mt  --  MT inversion kernel\n\
@@ -133,12 +134,16 @@ int runMtInverse(int argc, char **argv) {
   /* Load mesh, conductivity, materials, receivers and frequencies */
   PetscCall(beginPhase(&run, PHASE_LOAD));
   PetscCall(loadModelInputs(&imParams.common, &dm, &conductivity, &materialsId, &receivers));
+  traceBeginStep(TRACE_STEP_SOURCES);
   PetscCall(loadImMtFrequencies(&imParams, &imMtParams));
+  traceEndStep();
   PetscCall(endPhase(&run, PHASE_LOAD));
 
   /* Setup grid */
   PetscCall(beginPhase(&run, PHASE_GRID));
+  traceBeginStep(TRACE_STEP_SPACES);
   PetscCall(setupNedelecGrid(imParams.common.order, PETGEM_BC_NATURAL, &dm, &grid));
+  traceEndStep();
   PetscCall(endPhase(&run, PHASE_GRID));
   PetscCall(logGridSummary(dm, &grid, NULL));
   PetscCall(logImMtSummary(&imParams, &imMtParams));

@@ -24,6 +24,7 @@
 #include "io.h"
 #include "receiver_interp.h"
 #include "solver.h"
+#include "trace.h"
 
 /* Relative conductivity difference below which a cell matches the background. */
 #define CSEM_SIGMA_RTOL 1.0e-10
@@ -264,6 +265,7 @@ static PetscErrorCode computeLayeredPrimary(const DM dm, const Grid *grid, CsemP
   PetscInt       numLocal;
   Vec            numCells;
 
+  traceBeginOperation(TRACE_OP_LAYERED);
   for (PetscInt s = 0; s < primary->numSets; s++)
     for (PetscInt k = 0; k < csemNumDipoles(&primary->sets[s]); k++) {
       const CsemSource *src     = &primary->sets[s].sourceArray[k];
@@ -323,6 +325,7 @@ static PetscErrorCode computeLayeredPrimary(const DM dm, const Grid *grid, CsemP
     }
   }
   PetscCall(VecDestroy(&numCells));
+  traceEndOperation();
 
   PetscFunctionReturn(PETSC_SUCCESS);
 }
@@ -612,6 +615,7 @@ PetscErrorCode assembleCsemSecondaryRhs(const CsemPrimary *primary, const DM dm,
   Vec           *bLocal;
 
   /* bLocal[first[s] + k]: source k of set s */
+  traceBeginOperation(TRACE_OP_RHS);
   PetscCall(PetscMalloc2(primary->numSets + 1, &first, primary->numSets, &constFactor));
   for (PetscInt s = 0; s < primary->numSets; s++) {
     first[s]       = numRhs;
@@ -674,6 +678,7 @@ PetscErrorCode assembleCsemSecondaryRhs(const CsemPrimary *primary, const DM dm,
   PetscCall(destroyDenseRows(&Ke));
   PetscCall(destroyDenseRows(&Me));
   PetscCall(destroyQuadrature3D(&quadrature3D));
+  traceEndOperation();
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
@@ -695,6 +700,7 @@ PetscErrorCode addCsemPrimaryAtReceivers(const CsemPrimary *primary, PetscInt se
     PetscReal         *points;
     PetscInt           lo, hi, n, *layers;
 
+    traceBeginOperation(TRACE_OP_LAYERED);
     PetscCall(VecGetOwnershipRange(fields[RECV_EX], &lo, &hi));
     n = hi - lo;
     PetscCall(PetscMalloc4(NUM_DIMENSIONS * n, &points, 2 * NUM_DIMENSIONS * n, &EH, 2 * NUM_DIMENSIONS * n, &work, n, &layers));
@@ -720,9 +726,11 @@ PetscErrorCode addCsemPrimaryAtReceivers(const CsemPrimary *primary, PetscInt se
       PetscCall(VecRestoreArray(fields[f], &a));
     }
     PetscCall(PetscFree4(points, EH, work, layers));
+    traceEndOperation();
   } else {
     Vec x, primaryFields[NUM_RECEIVER_FIELDS];
 
+    traceBeginOperation(TRACE_OP_INTERPOLATION);
     PetscCall(DMGetGlobalVector(dm, &x));
     PetscCall(DMLocalToGlobal(dm, primary->Ep[set][source], INSERT_VALUES, x));
     PetscCall(createReceiverFields(Q, primaryFields));
@@ -730,6 +738,7 @@ PetscErrorCode addCsemPrimaryAtReceivers(const CsemPrimary *primary, PetscInt se
     for (PetscInt f = 0; f < NUM_RECEIVER_FIELDS; f++) PetscCall(VecAXPY(fields[f], 1.0, primaryFields[f]));
     PetscCall(destroyReceiverFields(primaryFields));
     PetscCall(DMRestoreGlobalVector(dm, &x));
+    traceEndOperation();
   }
 
   PetscFunctionReturn(PETSC_SUCCESS);

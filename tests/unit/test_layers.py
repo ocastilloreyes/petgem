@@ -3,7 +3,7 @@
 A module may include headers of its own layer or of a lower one. Every module
 must be listed here, so a new file has to be placed in a layer explicitly.
 
-    0  base           constants, common, version, teams, tasks
+    0  base           constants, common, version, teams, tasks, trace
     1  generic I/O    io
     2  discretization fe_nedelec, fe_nodal, grid, fem
     3  numerics       assembly, solver, receiver_interp
@@ -22,7 +22,7 @@ import pytest
 from fmcsem_testlib import REPO_ROOT
 
 LAYERS = [
-    ["constants", "common", "version", "teams", "tasks"],
+    ["constants", "common", "version", "teams", "tasks", "trace"],
     ["io"],
     ["fe_nedelec", "fe_nodal", "grid", "fem"],
     ["assembly", "solver", "receiver_interp"],

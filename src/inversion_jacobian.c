@@ -38,6 +38,7 @@
 #include "inversion.h"
 #include "inversion_internal.h"
 #include "receiver_interp.h"
+#include "trace.h"
 
 /** @brief Columns of T per reduction to team 0 (reduceJacobian). */
 #define JACOBIAN_REDUCE_COLUMNS 64
@@ -631,12 +632,18 @@ PetscErrorCode computeJacobian(InversionContext *c, ImJacobian *J, PetscScalar *
         PetscCall(createRhsMatrix(bTemplate, nq, &NB));
         PetscCall(createRhsMatrix(bTemplate, nq, &NX));
       }
+      traceBeginOperation(TRACE_OP_RHS);
       PetscCall(blockRhs(c, &gr, &pairs[2 * q0], nq, e, NB));
+      traceEndOperation();
+      traceBeginOperation(TRACE_OP_ADJOINT_SOLVE);
       PetscCall(solveRhsBlock(c, c->ksp, NB, NX));
+      traceEndOperation();
       PetscCall(PetscTime(&t0));
+      traceBeginOperation(TRACE_OP_GRADIENT);
       PetscCall(MatDenseGetArray(J->T, &Tarr));
       PetscCall(addBlockSensitivity(c, &gr, &pairs[2 * q0], NX, nq, Tarr, lda, S, closure));
       PetscCall(MatDenseRestoreArray(J->T, &Tarr));
+      traceEndOperation();
       PetscCall(PetscTime(&t1));
       J->tSensitivity += t1 - t0;
     }
@@ -651,11 +658,13 @@ PetscErrorCode computeJacobian(InversionContext *c, ImJacobian *J, PetscScalar *
     PetscMPIInt        n;
 
     PetscCall(PetscMPIIntCast(J->numData, &n));
+    traceBeginOperation(TRACE_OP_TEAM_EXCHANGE);
     PetscCallMPI(MPI_Allreduce(MPI_IN_PLACE, wAll, n, MPIU_REAL, MPI_SUM, teams->peers));
     PetscCallMPI(MPI_Allreduce(MPI_IN_PLACE, &J->numSolves, 1, MPIU_INT, MPI_SUM, teams->peers));
     PetscCallMPI(MPI_Allreduce(MPI_IN_PLACE, &J->maxBasis, 1, MPIU_INT, MPI_MAX, teams->peers));
     PetscCall(sumOverTeams(&chi2, 1));
     PetscCall(reducePrediction(c, *dPre));
+    traceEndOperation();
   }
   PetscCall(PetscTime(&tNow));
   c->tTeamWait += tNow - tWait;
@@ -665,7 +674,9 @@ PetscErrorCode computeJacobian(InversionContext *c, ImJacobian *J, PetscScalar *
   PetscCall(MatAssemblyEnd(J->T, MAT_FINAL_ASSEMBLY));
   if (petgemTeams()->numTeams > 1) {
     PetscCall(PetscTime(&tWait));
+    traceBeginOperation(TRACE_OP_TEAM_EXCHANGE);
     PetscCall(reduceJacobian(c, J));
+    traceEndOperation();
     PetscCall(PetscTime(&tNow));
     c->tTeamWait += tNow - tWait;
   }

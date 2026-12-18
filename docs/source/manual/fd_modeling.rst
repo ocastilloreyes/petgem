@@ -221,8 +221,8 @@ Extrae profiling
 ~~~~~~~~~~~~~~~~
 With ``make USE_EXTRAE=1`` the kernels are instrumented with
 `Extrae <https://tools.bsc.es/extrae>`_ and produce traces for
-`Paraver <https://tools.bsc.es/paraver>`_. The configuration files are in
-``tests/extrae/``.
+`Paraver <https://tools.bsc.es/paraver>`_. The configuration files, the smoke
+and the trace check are in ``tests/extrae/``.
 
 .. code-block:: bash
 
@@ -236,17 +236,371 @@ With ``make USE_EXTRAE=1`` the kernels are instrumented with
    # Run the simulation
    mpirun -n 4 build/fm.csem.extrae \
        -input_filename examples/fm_csem_unit_cube/outputs/input.h5 \
-       -order 1 -output_dir . -output_filename extrae_smoke
+       -order 1 -output_dir . -output_filename extrae_smoke > run.log
 
-   # Merge the traces into a Paraver file
+   # Merge the traces into a Paraver file, check the events and the timers
    ${EXTRAE_HOME}/bin/mpi2prv -f TRACE.mpits -o petgem.prv
+   python3 tests/extrae/check_trace.py petgem.prv --log run.log
 
-Extrae writes its ``TRACE.*`` files to the current directory. Open
-``petgem.prv`` in Paraver with ``tests/extrae/petgem_functions.cfg``.
+Extrae writes its ``TRACE.*`` files to the current directory. Each kernel
+phase is an event of type 1000 (``PETGEM phase``):
+
+.. list-table::
+   :header-rows: 1
+   :widths: 10 25 65
+
+   * - Value
+     - Label
+     - Content
+   * - 1
+     - Initialization
+     - Team setup and log stage registration, after ``PetscInitialize``
+   * - 2
+     - Header
+     - Run header
+   * - 3
+     - Read parameters
+     - Options and bundle metadata
+   * - 4
+     - Load input bundle
+     - Mesh, conductivity, materials, receivers and sources
+   * - 5
+     - Setup grid
+     - Nédélec sections and boundary faces
+   * - 6
+     - Assembly
+     - Operator, discrete gradient and right-hand sides
+   * - 7
+     - Linear solve
+     - Solve; time stepping in ``fm.tdcsem``, inversion in ``im.csem`` and
+       ``im.mt``
+   * - 8
+     - Output
+     - Responses at the receivers and output file
+   * - 9
+     - Run summary
+     - Timers, peak memory and closing banner
+
+``im.csem`` and ``im.mt`` run the inversion in phase 7 and open no phases 6
+and 8. Types 1001 (``PETGEM step``) and 1002 (``PETGEM operation``) are the
+next two levels: a step opens inside a phase and an operation inside a step.
+Each level holds one value at a time and value 0 closes it. The events are
+defined in ``include/trace.h``.
+
+Steps (type 1001):
+
+.. list-table::
+   :header-rows: 1
+   :widths: 10 25 65
+
+   * - Value
+     - Label
+     - Content
+   * - 1
+     - Mesh and model
+     - Mesh, conductivity and materials of the bundle
+   * - 2
+     - Receivers
+     - Receivers of the bundle
+   * - 3
+     - Sources and settings
+     - Sources, frequencies, time settings, background model or observed data
+   * - 4
+     - Function spaces
+     - Nédélec and :math:`H^1` sections
+   * - 5
+     - Boundary faces
+     - Boundary faces and their box face (MT)
+   * - 6
+     - Maxwell operator
+     - Maxwell operator, mass matrix and discrete gradient
+   * - 7
+     - Right-hand sides
+     - Right-hand sides
+   * - 8
+     - Primary field
+     - Primary field (secondary-field formulation)
+   * - 9
+     - 1D boundary field
+     - 1D boundary field (MT)
+   * - 10
+     - Primal vertices
+     - BDDC primal vertices
+   * - 11
+     - Maxwell system
+     - Maxwell system: solver setup and solve
+   * - 12
+     - Discrete charge
+     - Discrete charge operators (fm.tdcsem)
+   * - 13
+     - DC field
+     - DC field of the step-off waveform (fm.tdcsem)
+   * - 14
+     - Time steps
+     - Block of BDF2 time steps (fm.tdcsem)
+   * - 15
+     - Step doubling trial
+     - Step doubling trial (fm.tdcsem)
+   * - 16
+     - Time stepper
+     - Time stepper setup or refill (fm.tdcsem)
+   * - 17
+     - Step monitor
+     - Charge residual and monitor row (fm.tdcsem)
+   * - 18
+     - Receiver operators
+     - Receiver interpolation operators
+   * - 19
+     - Responses
+     - Fields, time series or MT responses at the receivers
+   * - 20
+     - Output file
+     - Output file
+   * - 21
+     - Inversion setup
+     - Inversion setup: smoothing graph, data, workspace, operator and solver
+   * - 22
+     - Hessian diagonal
+     - Gauss-Newton diagonal probes (L-BFGS H0)
+   * - 23
+     - Objective and gradient
+     - Objective and gradient
+   * - 24
+     - L-BFGS update
+     - L-BFGS direction and history update
+   * - 25
+     - Iteration monitor
+     - Iteration row and VTU snapshot
+   * - 26
+     - Team service
+     - Commands of team 0 served by the other teams
+   * - 27
+     - Gradient check
+     - Finite-difference gradient check
+   * - 28
+     - Jacobian
+     - Jacobian by reciprocity
+   * - 29
+     - Posterior
+     - Linearized posterior
+
+Operations (type 1002):
+
+.. list-table::
+   :header-rows: 1
+   :widths: 10 25 65
+
+   * - Value
+     - Label
+     - Content
+   * - 1
+     - HDF5 read
+     - HDF5 read
+   * - 2
+     - Mesh distribution
+     - Mesh distribution
+   * - 3
+     - Sections and numbering
+     - Sections and global numbering
+   * - 4
+     - Element integration
+     - Element matrices and insertion
+   * - 5
+     - Matrix assembly
+     - ``MatAssemblyBegin`` and ``MatAssemblyEnd``
+   * - 6
+     - Mass matrix refill
+     - Mass matrix refill of a new conductivity
+   * - 7
+     - Right-hand side
+     - Right-hand-side assembly
+   * - 8
+     - Layered background fields
+     - Fields of the layered background
+   * - 9
+     - 1D boundary solve
+     - 1D boundary solve (MT)
+   * - 10
+     - Solver setup
+     - ``KSPSetUp``
+   * - 11
+     - Forward solve
+     - Forward solve
+   * - 12
+     - Adjoint solve
+     - Adjoint solve
+   * - 13
+     - Point location
+     - Point location
+   * - 14
+     - Receiver interpolation
+     - Interpolation at the receivers
+   * - 15
+     - Misfit and adjoint sources
+     - Misfit and adjoint sources
+   * - 16
+     - Gradient accumulation
+     - Gradient accumulation
+   * - 17
+     - Regularization
+     - Regularization term and gradient
+   * - 18
+     - Model update
+     - Conductivity of a new model
+   * - 19
+     - Team exchange
+     - Exchange and wait between teams
+   * - 20
+     - Curl norm
+     - Curl norm of the step doubling estimate
+   * - 21
+     - Charge projection
+     - Discrete charge projection
+   * - 22
+     - HDF5 write
+     - HDF5 write
+   * - 23
+     - VTU write
+     - VTU write
+   * - 24
+     - Frequency operator
+     - Operator of one frequency, :math:`K - i \omega \mu M_s` (inversion)
+   * - 25
+     - Transfer functions
+     - Impedance, apparent resistivity, phase and tipper (fm.mt)
+
+Types 1010 to 1017 carry a number and have no labelled values:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 10 25 65
+
+   * - Type
+     - Label
+     - Content
+   * - 1010
+     - PETGEM L-BFGS iteration
+     - L-BFGS iteration + 1 (1 = starting model, 0 after the last)
+   * - 1011
+     - PETGEM evaluation
+     - Objective evaluation, from 1 (inversion)
+   * - 1012
+     - PETGEM frequency
+     - Frequency index + 1 of the forward and adjoint solves (inversion)
+   * - 1013
+     - PETGEM transmitter
+     - Transmitter index + 1 of the responses (``fm.csem``)
+   * - 1014
+     - PETGEM time step
+     - Time step, from 1, 0 after the last (``fm.tdcsem``)
+   * - 1015
+     - PETGEM KSP iterations
+     - KSP iterations of the last forward or adjoint solve
+   * - 1016
+     - PETGEM right-hand sides
+     - Right-hand sides of the last forward or adjoint solve
+   * - 1017
+     - PETGEM team
+     - Team id + 1
+
+Steps of each kernel by phase:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 16 21 21 21 21
+
+   * - Phase
+     - ``fm.csem``
+     - ``fm.mt``
+     - ``fm.tdcsem``
+     - ``im.csem``, ``im.mt``
+   * - Load input bundle
+     - Mesh and model, Receivers, Sources and settings
+     - Mesh and model, Receivers, Sources and settings
+     - Mesh and model, Receivers, Sources and settings
+     - Mesh and model, Receivers, Sources and settings
+   * - Setup grid
+     - Function spaces
+     - Function spaces, Boundary faces
+     - Function spaces
+     - Function spaces
+   * - Assembly
+     - Primary field (secondary formulation), Right-hand sides, Maxwell
+       operator
+     - 1D boundary field, Right-hand sides, Maxwell operator
+     - Right-hand sides, Maxwell operator
+     -
+   * - Output (before the solve)
+     -
+     -
+     - Receiver operators
+     -
+   * - Linear solve
+     - Primal vertices, Maxwell system
+     - Maxwell system
+     - Primal vertices, Discrete charge, Time stepper, DC field (step-off),
+       Responses, then per window: Time steps, Time stepper, Step doubling
+       trial, Step monitor
+     - Boundary faces (``im.mt``), Inversion setup, then per iteration:
+       Hessian diagonal, Objective and gradient, L-BFGS update, Iteration
+       monitor; Team service (teams 1 and above); Gradient check, Jacobian,
+       Posterior with their options; Output file
+   * - Output
+     - Receiver operators, Responses
+     - Receiver operators, Responses, Output file
+     - Responses, Output file
+     -
+
+The labels are part of the trace (``petgem.pcf``). Open ``petgem.prv`` in
+Paraver with the configurations of ``tests/extrae/``: ``petgem_phases.cfg``,
+``petgem_steps.cfg`` and ``petgem_operations.cfg`` show the timeline of one
+level and the time per value and rank. ``tests/extrae/check_trace.py`` checks
+the labels, the alternation of each level between a value and 0, and the
+nesting of the levels. With ``--log`` and the report of the traced run, it
+also compares the timers with the event times of rank 0:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 70
+
+   * - Timer
+     - Events
+   * - Load + grid
+     - Phases 3, 4 and 5
+   * - Assembly, Linear solve, output timer (forward kernels)
+     - Phases 6, 7 and 8
+   * - Total (forward kernels)
+     - Phases 3 to 8
+   * - Setup (inversion)
+     - Step 21 (Inversion setup)
+   * - Linear solve (inversion)
+     - Operations 10, 11 and 12 outside step 21
+   * - Total minus Load + grid (inversion)
+     - Phase 7
+
+``scripts/mn5/run_extrae.slurm`` traces a kernel run in a Slurm job:
+
+.. code-block:: bash
+
+   # From an example directory, with EXTRAE_HOME and build/<kernel>.extrae
+   sbatch --export=ALL,PETGEM_DIR=$PWD/../..,KERNEL=fm.mt,OVERHEAD=1 \
+       ../../scripts/mn5/run_extrae.slurm -options_file configs/params.txt \
+       -input_filename outputs/input_p2_n4.h5 -output_dir outputs/
+
+It merges the trace into ``outputs/extrae_<kernel>_<job id>/``, runs
+``check_trace.py --log`` and, with ``paramedir`` in the ``PATH``, writes the
+time per phase, step and operation and rank. ``OVERHEAD=1`` first runs the
+uninstrumented binary with the same options and prints both totals.
+``MODE=burst`` records only the computation bursts longer than 500 µs and MPI
+statistics, with every PETGEM event. Detail mode is for short forward runs;
+inversions and time stepping use ``MODE=burst``. A traced rank holds the Extrae
+buffer on top of the kernel memory.
 
 .. figure:: /_static/images/extrae_trace.png
    :alt: Extrae trace of a PETGEM execution
    :align: center
    :width: 100%
 
-   Extrae trace of a run on 4 MPI tasks. Each color is an instrumented phase.
+   Phases, steps and operations of rank 0 in an ``fm.tdcsem`` run on 56 MPI
+   ranks (``examples/fm_tdcsem_halfspace``, ``MODE=burst``). Gray marks the
+   values below 0.5 % of the time of their level.

@@ -14,6 +14,7 @@
 /* PETGEM functions */
 #include "common.h"
 #include "lbfgs.h"
+#include "trace.h"
 
 /* Armijo sufficient-decrease parameter */
 #define LBFGS_ARMIJO_C1 1e-4
@@ -219,7 +220,9 @@ static PetscErrorCode lineSearch(const LbfgsProblem *problem, Vec X, PetscReal f
   for (PetscInt ls = 0; ls < LBFGS_MAX_LINE_SEARCH; ls++) {
     PetscCall(VecCopy(X, Xnew));
     PetscCall(VecAXPY(Xnew, *stp, d));
+    traceBeginStep(TRACE_STEP_OBJECTIVE);
     PetscCall(problem->objgrad(problem->ctx, Xnew, fnew, Gnew, rms));
+    traceEndStep();
     (*numEvals)++;
     if (!PetscIsNanReal(*fnew) && *fnew <= f + LBFGS_ARMIJO_C1 * *stp * gTd) {
       *ok = PETSC_TRUE;
@@ -324,11 +327,20 @@ PetscErrorCode lbfgsOptimize(const LbfgsProblem *problem, const LbfgsOptions *op
   result->numEvals = 1;
   result->reason   = LBFGS_DIVERGED_MAXITS;
 
-  if (hist.h) PetscCall(problem->precond(problem->ctx, X, hist.h));
+  traceEvent(TRACE_TYPE_ITERATION, 1);
+  if (hist.h) {
+    traceBeginStep(TRACE_STEP_HESSIAN);
+    PetscCall(problem->precond(problem->ctx, X, hist.h));
+    traceEndStep();
+  }
+  traceBeginStep(TRACE_STEP_OBJECTIVE);
   PetscCall(problem->objgrad(problem->ctx, X, &f, G, rms));
+  traceEndStep();
+  traceBeginStep(TRACE_STEP_ITER_MONITOR);
   PetscCall(VecNorm(G, NORM_2, &gnorm));
   PetscCall(gradientRatio(G, X, &gradRatio));
   PetscCall(problem->monitor(problem->ctx, 0, gnorm, gradRatio, 0.0));
+  traceEndStep();
   prevRms = rms[1];
   if (gradRatio <= opts->gtol) result->reason = LBFGS_CONVERGED_GRTOL;
 
@@ -336,8 +348,13 @@ PetscErrorCode lbfgsOptimize(const LbfgsProblem *problem, const LbfgsOptions *op
     PetscReal gTd = 0.0, gnewTd = 0.0, stp = 1.0;
     PetscBool ok;
 
-    if (hist.h && opts->precondRefresh > 0 && iter > 0 && iter % opts->precondRefresh == 0)
+    traceEvent(TRACE_TYPE_ITERATION, (unsigned long long)(iter + 2));
+    if (hist.h && opts->precondRefresh > 0 && iter > 0 && iter % opts->precondRefresh == 0) {
+      traceBeginStep(TRACE_STEP_HESSIAN);
       PetscCall(problem->precond(problem->ctx, X, hist.h));
+      traceEndStep();
+    }
+    traceBeginStep(TRACE_STEP_LBFGS_UPDATE);
     PetscCall(searchDirection(problem, &hist, G, d));
     PetscCall(realDot(G, d, &gTd));
     if (gTd >= 0.0) {
@@ -352,6 +369,7 @@ PetscErrorCode lbfgsOptimize(const LbfgsProblem *problem, const LbfgsOptions *op
       PetscCall(VecNorm(d, NORM_2, &dnorm));
       stp = 1.0 / dnorm;
     }
+    traceEndStep();
 
     PetscCall(lineSearch(problem, X, f, d, gTd, &stp, Xnew, &fnew, Gnew, rms, &result->numEvals, &ok));
     if (!ok) {
@@ -361,16 +379,20 @@ PetscErrorCode lbfgsOptimize(const LbfgsProblem *problem, const LbfgsOptions *op
     }
 
     /* y^T s = stp (Gnew^T d - G^T d) */
+    traceBeginStep(TRACE_STEP_LBFGS_UPDATE);
     PetscCall(realDot(Gnew, d, &gnewTd));
     PetscCall(updateHistory(&hist, X, Xnew, G, Gnew, stp * (gnewTd - gTd), comm));
     PetscCall(VecCopy(Xnew, X));
     PetscCall(VecCopy(Gnew, G));
+    traceEndStep();
     f                = fnew;
     result->numIters = iter + 1;
 
+    traceBeginStep(TRACE_STEP_ITER_MONITOR);
     PetscCall(VecNorm(G, NORM_2, &gnorm));
     PetscCall(gradientRatio(G, X, &gradRatio));
     PetscCall(problem->monitor(problem->ctx, iter + 1, gnorm, gradRatio, stp));
+    traceEndStep();
 
     if (PetscIsNanReal(gnorm) || PetscIsNanReal(f)) {
       result->reason = LBFGS_DIVERGED_NAN;
@@ -386,6 +408,7 @@ PetscErrorCode lbfgsOptimize(const LbfgsProblem *problem, const LbfgsOptions *op
     }
   }
 
+  traceEvent(TRACE_TYPE_ITERATION, 0);
   PetscCall(logExit(comm, opts, result, rms, gradRatio));
 
   PetscCall(destroyHistory(&hist));

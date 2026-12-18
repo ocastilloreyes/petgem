@@ -5,7 +5,8 @@
  *
  * Description:
  * Run scaffolding shared by the PETGEM kernels: PETSc start-up, timed log
- * stages (with optional Extrae events) and the common run-report sections.
+ * stages with their Extrae phase events (trace.h) and the common run-report
+ * sections.
  */
 
 #ifndef RUNTIME_H
@@ -30,8 +31,8 @@
 /**
  * @brief Phases of a kernel run, in execution order.
  *
- * Each phase is a PETSc log stage and, in Extrae builds, the event value
- * phase + 3 of event type 1000.
+ * Each phase is a PETSc log stage and an Extrae event of type
+ * TRACE_TYPE_PHASE (TRACE_PHASE_PARSE to TRACE_PHASE_OUTPUT, trace.h).
  */
 typedef enum { PHASE_PARSE, PHASE_LOAD, PHASE_GRID, PHASE_ASSEMBLY, PHASE_SOLVE, PHASE_OUTPUT, NUM_PHASES } KernelPhase;
 

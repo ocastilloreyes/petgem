@@ -16,6 +16,7 @@
 #include "constants.h"
 #include "fem.h"
 #include "grid.h"
+#include "trace.h"
 
 /** Entries of the cell key of locatePoints: degenerate flag, then z, y, x of the centroid. */
 #define CELL_KEY_SIZE 4
@@ -195,6 +196,7 @@ PetscErrorCode setupNedelecGrid(PetscInt order, PetgemBoundaryCondition bc, DM *
   PetscInt        pStart, start, end;
   PetscInt        localCounts[4], globalCounts[4];
 
+  traceBeginOperation(TRACE_OP_SECTIONS);
   PetscCall(PetscMemzero(grid, sizeof(*grid)));
   setupFemSpace(order, &grid->fem);
   grid->bc = bc;
@@ -239,6 +241,7 @@ PetscErrorCode setupNedelecGrid(PetscInt order, PetgemBoundaryCondition bc, DM *
   grid->numFacesGlobal    = globalCounts[1];
   grid->numEdgesGlobal    = globalCounts[2];
   grid->numVerticesGlobal = globalCounts[3];
+  traceEndOperation();
 
   PetscFunctionReturn(PETSC_SUCCESS);
 }

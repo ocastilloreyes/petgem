@@ -25,6 +25,7 @@
 #include "inversion.h"
 #include "inversion_internal.h"
 #include "io.h"
+#include "trace.h"
 
 /**
  * @brief Resolves the -im_data_components names into data components.
@@ -1107,6 +1108,7 @@ PetscErrorCode writeInversionResults(const ImParams *imParams, const InversionPr
                                      const PetscReal *gradNorms, PetscInt numGradNorms, const PetscScalar *dPre, PetscInt numReceivers,
                                      PetscReal rmsPre, Vec hessDiag) {
   PetscFunctionBeginUser;
+  traceBeginOperation(TRACE_OP_HDF5_WRITE);
 
   MPI_Comm comm = PetscObjectComm((PetscObject)dmConductivity);
 
@@ -1163,6 +1165,7 @@ PetscErrorCode writeInversionResults(const ImParams *imParams, const InversionPr
   PetscCall(VecDestroy(&outX));
   PetscCall(VecDestroy(&globalConductivity));
 
+  traceEndOperation();
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
@@ -1173,6 +1176,7 @@ PetscErrorCode writeGradientCheck(const ImParams *imParams, const InversionProbl
                                   const PetscReal *fd, const PetscReal *adjoint, const PetscReal *fdObjective,
                                   const PetscReal *gradObjective, PetscInt n) {
   PetscFunctionBeginUser;
+  traceBeginOperation(TRACE_OP_HDF5_WRITE);
   char        outFile[PETSC_MAX_PATH_LEN], components[256];
   PetscViewer viewer;
 
@@ -1191,6 +1195,7 @@ PetscErrorCode writeGradientCheck(const ImParams *imParams, const InversionProbl
   PetscCall(writeRealHistory(viewer, comm, "gradient_check_objective_fd", fdObjective, n));
   PetscCall(writeRealHistory(viewer, comm, "gradient_check_objective_gradient", gradObjective, n));
   PetscCall(PetscViewerDestroy(&viewer));
+  traceEndOperation();
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
@@ -1321,6 +1326,7 @@ PetscErrorCode writeJacobianResults(const InversionContext *c, const ImJacobian 
                                     PetscReal rmsPre, PetscReal adjointError, const PetscReal *eps, const PetscReal *fdError,
                                     PetscInt numSteps, const ImPosterior *post) {
   PetscFunctionBeginUser;
+  traceBeginOperation(TRACE_OP_HDF5_WRITE);
   const ImParams         *imParams = c->imParams;
   const InversionProblem *problem  = c->problem;
   const PetscInt          nc       = imModelComponents(imParams);
@@ -1359,6 +1365,7 @@ PetscErrorCode writeJacobianResults(const InversionContext *c, const ImJacobian 
   PetscCall(VecDestroy(&outX));
   PetscCall(VecDestroy(&outS));
   PetscCall(VecDestroy(&globalConductivity));
+  traceEndOperation();
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
@@ -1429,6 +1436,7 @@ PetscErrorCode writeInversionSnapshotVtu(const InversionContext *ctx, PetscInt a
 PetscErrorCode writeCellFieldsVtu(const InversionContext *ctx, const char *dir, const char *stem, PetscInt numFields,
                                   const char *const names[], const PetscReal *const values[]) {
   PetscFunctionBeginUser;
+  traceBeginOperation(TRACE_OP_VTU_WRITE);
   MPI_Comm       comm   = PetscObjectComm((PetscObject)ctx->dm);
   const PetscInt nOwned = ctx->grid.cellEnd - ctx->grid.cellStart;
   PetscMPIInt    rank, size;
@@ -1454,5 +1462,6 @@ PetscErrorCode writeCellFieldsVtu(const InversionContext *ctx, const char *dir, 
     PetscCall(PetscSNPrintf(file, sizeof(file), "%s/%s.pvtu", dir, stem));
     PetscCall(writePvtuMaster(file, stem, size, numFields, names));
   }
+  traceEndOperation();
   PetscFunctionReturn(PETSC_SUCCESS);
 }

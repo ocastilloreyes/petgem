@@ -19,6 +19,7 @@
 #include "grid.h"
 #include "io.h"
 #include "receiver_interp.h"
+#include "trace.h"
 
 /**
  * @brief Reads the /sources group of a bundle as a row table.
@@ -436,36 +437,47 @@ PetscErrorCode computeCsemResponses(const PetgemParams *params, const CsemSource
   MPI_Comm                      comm = PetscObjectComm((PetscObject)dm);
 
   /* Receiver interpolation operators, shared by all sources */
+  traceBeginStep(TRACE_STEP_RECEIVER_OPS);
   PetscCall(buildReceiverInterpolationMatrices(receivers, dm, grid, &Q));
   PetscCall(createReceiverFields(&Q, fields));
+  traceEndStep();
 
   /* Single output file with the run provenance at the root */
+  traceBeginStep(TRACE_STEP_RESPONSES);
+  traceBeginOperation(TRACE_OP_HDF5_WRITE);
   PetscCall(buildOutputPath(params, ".h5", outFileName, sizeof(outFileName)));
   PetscCall(PetscViewerHDF5Open(comm, outFileName, FILE_MODE_WRITE, &viewer));
   PetscCall(writeRunProvenance(viewer, params, PETGEM_SIM_FM));
   PetscCall(PetscViewerHDF5WriteAttribute(viewer, NULL, "num_sources", PETSC_INT, &sources.numSources));
   PetscCall(PetscViewerHDF5WriteAttribute(viewer, NULL, "frequency", PETSC_REAL, &sources.freq));
   if (addPrimary) PetscCall(PetscViewerHDF5WriteAttribute(viewer, NULL, "formulation", PETSC_STRING, "secondary"));
+  traceEndOperation();
 
   for (PetscInt i = 0; i < sources.numSources; i++) {
     Vec x;
 
     /* E and H at the receivers for this source */
+    traceEvent(TRACE_TYPE_TRANSMITTER, (unsigned long long)(i + 1));
+    traceBeginOperation(TRACE_OP_INTERPOLATION);
     PetscCall(MatDenseGetColumnVecRead(X, i, &x));
     PetscCall(interpolateReceiverFields(&Q, x, constFactor, fields));
     PetscCall(MatDenseRestoreColumnVecRead(X, i, &x));
+    traceEndOperation();
 
     /* /sources/src{k}/secondary_fields/{Ex..Hz}, then total = secondary + primary */
     if (addPrimary) {
       PetscCall(PetscSNPrintf(groupPath, sizeof(groupPath), "/sources/src%" PetscInt_FMT "/secondary_fields", i + 1));
+      traceBeginOperation(TRACE_OP_HDF5_WRITE);
       PetscCall(PetscViewerHDF5PushGroup(viewer, groupPath));
       for (PetscInt comp = 0; comp < NUM_RECEIVER_FIELDS; comp++) PetscCall(VecView(fields[comp], viewer));
       PetscCall(PetscViewerHDF5PopGroup(viewer));
+      traceEndOperation();
       PetscCall(addPrimary(i, &Q, receivers, fields, ctx));
     }
 
     /* /sources/src{k}/fields/{Ex..Hz} */
     PetscCall(PetscSNPrintf(groupPath, sizeof(groupPath), "/sources/src%" PetscInt_FMT "/fields", i + 1));
+    traceBeginOperation(TRACE_OP_HDF5_WRITE);
     PetscCall(PetscViewerHDF5PushGroup(viewer, groupPath));
     for (PetscInt comp = 0; comp < NUM_RECEIVER_FIELDS; comp++) PetscCall(VecView(fields[comp], viewer));
     PetscCall(PetscViewerHDF5PopGroup(viewer));
@@ -474,9 +486,14 @@ PetscErrorCode computeCsemResponses(const PetgemParams *params, const CsemSource
     PetscCall(PetscSNPrintf(groupPath, sizeof(groupPath), "/sources/src%" PetscInt_FMT, i + 1));
     PetscCall(PetscViewerHDF5WriteAttribute(viewer, groupPath, "frequency", PETSC_REAL, &sources.freq));
     PetscCall(writeCsemTransmitterAttributes(viewer, groupPath, &sources, i));
+    traceEndOperation();
   }
+  traceEvent(TRACE_TYPE_TRANSMITTER, 0);
 
+  traceBeginOperation(TRACE_OP_HDF5_WRITE);
   PetscCall(PetscViewerDestroy(&viewer));
+  traceEndOperation();
+  traceEndStep();
   PetscCall(destroyReceiverFields(fields));
   PetscCall(destroyReceiverInterpolationMatrices(&Q));
 

@@ -28,6 +28,7 @@
 #include "mt.h"
 #include "mt_transfer.h"
 #include "receiver_interp.h"
+#include "trace.h"
 
 /**
  * @brief Right-hand-side provider data of the MT inversion.
@@ -659,10 +660,12 @@ PetscErrorCode runMtInversion(const ImParams *imParams, const ImMtParams *imMtPa
   MtBoxFace *tags;
   PetscBool *fixedCells;
 
+  traceBeginStep(TRACE_STEP_BOUNDARY);
   PetscCall(getBoundaryFaces(dm, &rhs.faces));
   PetscCall(classifyMtBoxFaces(dm, rhs.faces, &tags));
   rhs.tags = tags;
   PetscCall(buildMtFixedCells(dm, grid, rhs.faces, tags, imMtParams, &fixedCells, rhs.numFixed));
+  traceEndStep();
 
   InversionProblem problem = {
       .simulationType = PETGEM_SIM_IM_MT,

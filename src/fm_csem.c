@@ -19,6 +19,7 @@
 #include "teams.h"
 #include "runtime.h"
 #include "solver.h"
+#include "trace.h"
 
 static char fmHelp[] = "================================================================\n\
  PETGEM  fm.csem  --  CSEM forward modeling kernel\n\
@@ -96,14 +97,18 @@ int runCsemForward(int argc, char **argv) {
   /* Load mesh, conductivity, materials, receivers and sources */
   PetscCall(beginPhase(&run, PHASE_LOAD));
   PetscCall(loadModelInputs(&params, &dm, &conductivity, &materialsId, &receivers));
+  traceBeginStep(TRACE_STEP_SOURCES);
   PetscCall(loadCsemSources(&params, &sources));
   secondary = (csemParams.formulation == CSEM_FORMULATION_SECONDARY) ? PETSC_TRUE : PETSC_FALSE;
   if (secondary) PetscCall(loadCsemBackground(&csemParams, &background));
+  traceEndStep();
   PetscCall(endPhase(&run, PHASE_LOAD));
 
   /* Setup grid */
   PetscCall(beginPhase(&run, PHASE_GRID));
+  traceBeginStep(TRACE_STEP_SPACES);
   PetscCall(setupCsemGrid(params.order, &dm, &grid));
+  traceEndStep();
   PetscCall(endPhase(&run, PHASE_GRID));
   PetscCall(logGridSummary(dm, &grid, receivers));
   PetscCall(logForwardSources(&sources));
@@ -113,22 +118,35 @@ int runCsemForward(int argc, char **argv) {
   PetscCall(beginPhase(&run, PHASE_ASSEMBLY));
   if (secondary) {
     Vec b;
+    traceBeginStep(TRACE_STEP_PRIMARY);
     PetscCall(createCsemPrimary(&background, dm, &grid, conductivity, materialsId, &primary));
     PetscCall(computeCsemPrimary(1, &sources, dm, &grid, NULL, &primary));
+    traceEndStep();
+    traceBeginStep(TRACE_STEP_RHS);
     PetscCall(createRhsVector(dm, &b));
     PetscCall(createRhsMatrix(b, sources.numSources, &B));
     PetscCall(VecDestroy(&b));
     PetscCall(assembleCsemSecondaryRhs(&primary, dm, &grid, conductivity, &B));
-  } else
+    traceEndStep();
+  } else {
+    traceBeginStep(TRACE_STEP_RHS);
     PetscCall(assembleCsemRhs(sources, dm, &grid, constFactor, &B));
+    traceEndStep();
+  }
+  traceBeginStep(TRACE_STEP_OPERATOR);
   PetscCall(assembleMaxwellOperator(dm, &grid, conductivity, constFactor, &A, NULL, &G));
+  traceEndStep();
   PetscCall(endPhase(&run, PHASE_ASSEMBLY));
   if (secondary) PetscCall(logCsemFormulation(comm, &primary));
 
   /* Solve */
   PetscCall(beginPhase(&run, PHASE_SOLVE));
+  traceBeginStep(TRACE_STEP_PRIMAL);
   PetscCall(setupPrimalVerticesFromOptions(dm, A, conductivity, &primalVertices));
+  traceEndStep();
+  traceBeginStep(TRACE_STEP_SYSTEM);
   PetscCall(solveMaxwellSystem(dm, A, B, G, grid.fem.order, primalVertices, &X, &solveInfo));
+  traceEndStep();
   PetscCall(endPhase(&run, PHASE_SOLVE));
   PetscCall(logSolve(comm, &solveInfo));
 

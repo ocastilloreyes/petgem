@@ -21,6 +21,7 @@
 #include "common.h"
 #include "constants.h"
 #include "io.h"
+#include "trace.h"
 #include "version.h"
 
 /**
@@ -129,12 +130,15 @@ static PetscErrorCode loadMeshAndModel(const char *inputFile, DM *odm, Vec *cond
   PetscCall(DMSetType(dm, DMPLEX));
   PetscCall(PetscObjectSetName((PetscObject)dm, "petgem_mesh"));
 
+  traceBeginOperation(TRACE_OP_HDF5_READ);
   PetscCall(PetscViewerHDF5Open(PETSC_COMM_WORLD, inputFile, FILE_MODE_READ, &viewer));
   PetscCall(PetscViewerPushFormat(viewer, PETSC_VIEWER_HDF5_PETSC));
 
   PetscCall(DMPlexTopologyLoad(dm, viewer, &sfLoad));
   PetscCall(DMPlexLabelsLoad(dm, viewer, sfLoad));
   PetscCall(DMPlexCoordinatesLoad(dm, viewer, sfLoad));
+  traceEndOperation();
+  traceBeginOperation(TRACE_OP_DISTRIBUTE);
   PetscCall(DMPlexDistribute(dm, 0, &sfDist, &dmDist));
   if (dmDist) {
     PetscCall(PetscSFCompose(sfLoad, sfDist, &sfXc));
@@ -145,10 +149,12 @@ static PetscErrorCode loadMeshAndModel(const char *inputFile, DM *odm, Vec *cond
     PetscCall(PetscObjectReference((PetscObject)sfLoad));
     sfXc = sfLoad;
   }
+  traceEndOperation();
   PetscCall(DMViewFromOptions(dm, NULL, "-load_dm_view"));
 
   /* 2-field section: field 0 = conductivity (3 dofs/cell), field 1 = materialsId (1 dof/cell).
    * The layout comes from the loaded section. */
+  traceBeginOperation(TRACE_OP_HDF5_READ);
   PetscCall(DMPlexSectionLoad(dm, viewer, NULL, sfXc, &sfG, NULL));
 
   /* Combined global vector - 4 dofs/cell [sigma_x sigma_y sigma_z mat_id] */
@@ -159,6 +165,7 @@ static PetscErrorCode loadMeshAndModel(const char *inputFile, DM *odm, Vec *cond
 
   PetscCall(PetscViewerPopFormat(viewer));
   PetscCall(PetscViewerDestroy(&viewer));
+  traceEndOperation();
   PetscCall(bundleCellIndex(dm, sfXc, &cellIndex));
   PetscCall(PetscSFDestroy(&sfLoad));
   PetscCall(PetscSFDestroy(&sfDist));
@@ -273,9 +280,11 @@ static PetscErrorCode loadOrderAndReceivers(PetgemParams *params, Vec *receivers
  */
 PetscErrorCode loadSerialVec(PetscViewer viewer, const char *name, Vec *out) {
   PetscFunctionBeginUser;
+  traceBeginOperation(TRACE_OP_HDF5_READ);
   PetscCall(VecCreate(PETSC_COMM_SELF, out));
   PetscCall(PetscObjectSetName((PetscObject)*out, name));
   PetscCall(VecLoad(*out, viewer));
+  traceEndOperation();
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
@@ -414,7 +423,11 @@ PetscErrorCode loadModelInputs(PetgemParams *params, DM *dm, Vec *conductivity, 
   PetscFunctionBeginUser;
   PetscCheck(params->inputFile[0] != '\0', PETSC_COMM_WORLD, PETSC_ERR_ARG_NULL,
              "loadModelInputs: params->inputFile is empty (set -input_filename).");
+  traceBeginStep(TRACE_STEP_MESH);
   PetscCall(loadMeshAndModel(params->inputFile, dm, conductivity, materialsId));
+  traceEndStep();
+  traceBeginStep(TRACE_STEP_RECEIVERS);
   PetscCall(loadOrderAndReceivers(params, receivers));
+  traceEndStep();
   PetscFunctionReturn(PETSC_SUCCESS);
 }

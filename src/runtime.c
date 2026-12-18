@@ -5,7 +5,8 @@
  *
  * Description:
  * Run scaffolding shared by the PETGEM kernels: PETSc start-up, timed log
- * stages (with optional Extrae events) and the common run-report sections.
+ * stages with their Extrae phase events (trace.h) and the common run-report
+ * sections.
  */
 
 /* C libraries */
@@ -18,33 +19,12 @@
 #include "io.h"
 #include "runtime.h"
 #include "teams.h"
+#include "trace.h"
 #include "version.h"
 
-/* Extrae library for performance analysis */
-#ifdef USE_EXTRAE
-#include "extrae_user_events.h"
-#endif
-
-#define EXTRAE_EVENT_TYPE  1000
-#define EXTRAE_INIT        1
-#define EXTRAE_HEADER      2
-#define EXTRAE_FIRST_PHASE 3
-#define EXTRAE_SUMMARY     9
-
-/**
- * @brief Emits an Extrae event of type EXTRAE_EVENT_TYPE.
- *
- * No-op unless built with USE_EXTRAE.
- *
- * @param[in] value  Event value; 0 closes the current event.
- */
-static void extraeEvent(int value) {
-#ifdef USE_EXTRAE
-  Extrae_event(EXTRAE_EVENT_TYPE, value);
-#else
-  (void)value;
-#endif
-}
+/* Extrae phase of each KernelPhase */
+static const TracePhase phaseEvent[NUM_PHASES] = {TRACE_PHASE_PARSE,    TRACE_PHASE_LOAD,  TRACE_PHASE_GRID,
+                                                  TRACE_PHASE_ASSEMBLY, TRACE_PHASE_SOLVE, TRACE_PHASE_OUTPUT};
 
 /**
  * @brief Returns PETSC_TRUE when argv[1] is --version.
@@ -69,8 +49,6 @@ int printVersion(void) {
 PetscErrorCode beginKernelRun(int *argc, char ***argv, const char help[], const char *name, const char *outputStage, KernelRun *run) {
   PetscFunctionBeginUser;
 
-  const char *stageNames[NUM_PHASES] = {"Read parameters", "Load input bundle", "Setup grid", "Assembly", "Linear solve", outputStage};
-
   PetgemTeamUnits units = PETGEM_TEAM_UNITS_NONE;
 
   if (strcmp(name, "im.csem") == 0)
@@ -79,20 +57,23 @@ PetscErrorCode beginKernelRun(int *argc, char ***argv, const char help[], const 
     units = PETGEM_TEAM_UNITS_MT_FREQUENCIES;
   else if (strcmp(name, "fm.tdcsem") == 0)
     units = PETGEM_TEAM_UNITS_TRANSMITTERS;
-  extraeEvent(EXTRAE_INIT);
   if (petgemTeamsInitialize(argc, argv, units)) return PETSC_ERR_ARG_WRONG;
   PetscCall(PetscInitialize(argc, argv, NULL, help));
+  traceDefineEvents();
+  traceEvent(TRACE_TYPE_PHASE, TRACE_PHASE_INIT);
   PetscCall(petgemTeamsSetup());
   PetscCheck(petgemTeams()->numTeams == 1 || units != PETGEM_TEAM_UNITS_NONE, PETSC_COMM_WORLD, PETSC_ERR_SUP,
              "%s does not support -petgem_teams > 1", name);
+  traceEvent(TRACE_TYPE_TEAM, (unsigned long long)(petgemTeams()->teamId + 1));
   PetscCall(PetscMemzero(run, sizeof(*run)));
   run->name        = name;
   run->outputStage = outputStage;
   PetscCall(PetscOptionsHasHelp(NULL, &run->helpRequested));
-  for (PetscInt p = 0; p < NUM_PHASES; p++) PetscCall(PetscLogStageRegister(stageNames[p], &run->stage[p]));
-  extraeEvent(0);
+  for (PetscInt p = 0; p < NUM_PHASES; p++)
+    PetscCall(PetscLogStageRegister(p == PHASE_OUTPUT ? outputStage : traceLabel(TRACE_TYPE_PHASE, phaseEvent[p]), &run->stage[p]));
+  traceEvent(TRACE_TYPE_PHASE, TRACE_PHASE_END);
 
-  extraeEvent(EXTRAE_HEADER);
+  traceEvent(TRACE_TYPE_PHASE, TRACE_PHASE_HEADER);
   if (!run->helpRequested) PetscCall(printHeader(name));
   if (!run->helpRequested && petgemTeams()->numUnits > 0) {
     const char *unitNames[] = {"work units", "frequencies", "frequencies", "transmitters"};
@@ -107,7 +88,7 @@ PetscErrorCode beginKernelRun(int *argc, char ***argv, const char help[], const 
     PetscCall(logWarning(
         PETSC_COMM_WORLD,
         "A socket holds ranks of more than one team: use whole sockets per team (srun --distribution=block:block --hint=nomultithread)"));
-  extraeEvent(0);
+  traceEvent(TRACE_TYPE_PHASE, TRACE_PHASE_END);
 
   PetscFunctionReturn(PETSC_SUCCESS);
 }
@@ -117,7 +98,7 @@ PetscErrorCode beginKernelRun(int *argc, char ***argv, const char help[], const 
  */
 PetscErrorCode beginPhase(KernelRun *run, KernelPhase phase) {
   PetscFunctionBeginUser;
-  extraeEvent(EXTRAE_FIRST_PHASE + (int)phase);
+  traceEvent(TRACE_TYPE_PHASE, phaseEvent[phase]);
   PetscCall(PetscLogStagePush(run->stage[phase]));
   PetscCall(PetscTime(&run->start));
   PetscFunctionReturn(PETSC_SUCCESS);
@@ -132,7 +113,7 @@ PetscErrorCode endPhase(KernelRun *run, KernelPhase phase) {
   PetscCall(PetscTime(&now));
   run->elapsed[phase] += now - run->start;
   PetscCall(PetscLogStagePop());
-  extraeEvent(0);
+  traceEvent(TRACE_TYPE_PHASE, TRACE_PHASE_END);
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
@@ -151,11 +132,11 @@ PetscErrorCode endHelpRun(const KernelRun *run) {
  */
 PetscErrorCode printRunSummary(const char *const labels[], const PetscLogDouble times[], PetscInt n) {
   PetscFunctionBeginUser;
-  extraeEvent(EXTRAE_SUMMARY);
+  traceEvent(TRACE_TYPE_PHASE, TRACE_PHASE_SUMMARY);
   PetscCall(printTimers(labels, times, n));
   PetscCall(printPeakMemory());
   PetscCall(printFooter());
-  extraeEvent(0);
+  traceEvent(TRACE_TYPE_PHASE, TRACE_PHASE_END);
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 

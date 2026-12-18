@@ -17,6 +17,7 @@
 #include "constants.h"
 #include "fem.h"
 #include "grid.h"
+#include "trace.h"
 
 /**
  * @brief Verifies that a cell's discrete gradient lies in the stiffness kernel.
@@ -584,6 +585,7 @@ PetscErrorCode assembleMaxwellOperator(const DM dm, const Grid *grid, const Vec 
 
   if (G) PetscCall(PetscOptionsHasName(NULL, NULL, "-petgem_validate_gradient", &validate));
 
+  traceBeginOperation(TRACE_OP_INTEGRATION);
   PetscCall(DMSetAdjacency(dm, 0, PETSC_FALSE, PETSC_TRUE));
   PetscCall(DMSetMatrixPreallocateOnly(dm, PETSC_TRUE));
   PetscCall(createOperatorMatrix(dm, KorA));
@@ -631,7 +633,9 @@ PetscErrorCode assembleMaxwellOperator(const DM dm, const Grid *grid, const Vec 
 
     PetscCall(DMPlexRestoreClosureIndices(dm, section, section, i, PETSC_TRUE, &numDofIndices, &dofIndices, NULL, NULL));
   }
+  traceEndOperation();
 
+  traceBeginOperation(TRACE_OP_MAT_ASSEMBLY);
   PetscCall(assembleFinal(*KorA));
   if (Ms) PetscCall(assembleFinal(*Ms));
   if (G) {
@@ -645,6 +649,7 @@ PetscErrorCode assembleMaxwellOperator(const DM dm, const Grid *grid, const Vec 
     PetscCall(reportGradientValidation(PetscObjectComm((PetscObject)dm), dm, grid, Acurl, *G));
     PetscCall(MatDestroy(&Acurl));
   }
+  traceEndOperation();
 
   PetscCall(destroyQuadrature3D(&quadrature3D));
   PetscCall(destroyDenseRows(&Me));
@@ -673,6 +678,7 @@ PetscErrorCode refillMassMatrix(const DM dm, const Grid *grid, const Vec conduct
   Cell           cell;
   PetscInt       numDofIndices, *dofIndices;
 
+  traceBeginOperation(TRACE_OP_MASS_REFILL);
   PetscCall(MatZeroEntries(Ms));
   PetscCall(DMGetLocalSection(dm, &section));
   PetscCall(VecGetDM(conductivity, &dmConductivity));
@@ -687,6 +693,9 @@ PetscErrorCode refillMassMatrix(const DM dm, const Grid *grid, const Vec conduct
   }
 
   PetscCall(PetscFree(buf));
+  traceEndOperation();
+  traceBeginOperation(TRACE_OP_MAT_ASSEMBLY);
   PetscCall(assembleFinal(Ms));
+  traceEndOperation();
   PetscFunctionReturn(PETSC_SUCCESS);
 }

@@ -18,6 +18,7 @@
 #include "teams.h"
 #include "runtime.h"
 #include "solver.h"
+#include "trace.h"
 
 static char mtHelp[] = "================================================================\n\
  PETGEM  fm.mt  --  MT forward modeling kernel\n\
@@ -85,30 +86,44 @@ int runMtForward(int argc, char **argv) {
   /* Load mesh, conductivity, materials, receivers and frequency */
   PetscCall(beginPhase(&run, PHASE_LOAD));
   PetscCall(loadModelInputs(&params, &dm, &conductivity, &materialsId, &receivers));
+  traceBeginStep(TRACE_STEP_SOURCES);
   PetscCall(loadMtSettings(&params, &mtParams));
+  traceEndStep();
   PetscCall(endPhase(&run, PHASE_LOAD));
 
   /* Setup grid and boundary faces */
   PetscCall(beginPhase(&run, PHASE_GRID));
+  traceBeginStep(TRACE_STEP_SPACES);
   PetscCall(setupNedelecGrid(params.order, PETGEM_BC_NATURAL, &dm, &grid));
+  traceEndStep();
+  traceBeginStep(TRACE_STEP_BOUNDARY);
   PetscCall(getBoundaryFaces(dm, &faces));
   PetscCall(classifyMtBoxFaces(dm, faces, &tags));
+  traceEndStep();
   PetscCall(endPhase(&run, PHASE_GRID));
   PetscCall(logGridSummary(dm, &grid, receivers));
 
   /* 1D boundary field, boundary right-hand side and operator */
   constFactor = iOmegaMu(mtParams.frequency);
   PetscCall(beginPhase(&run, PHASE_ASSEMBLY));
+  traceBeginStep(TRACE_STEP_BOUNDARY_FIELD);
   PetscCall(buildMt1DProfile(dm, conductivity, faces, tags, &profile));
   PetscCall(solveMt1D(&profile, &mtParams, &field));
+  traceEndStep();
+  traceBeginStep(TRACE_STEP_RHS);
   PetscCall(assembleMtBoundaryRhs(mtParams.frequency, dm, &grid, faces, tags, &field, &B));
+  traceEndStep();
+  traceBeginStep(TRACE_STEP_OPERATOR);
   PetscCall(assembleMaxwellOperator(dm, &grid, conductivity, constFactor, &A, NULL, &G));
+  traceEndStep();
   PetscCall(endPhase(&run, PHASE_ASSEMBLY));
   PetscCall(logMtSetup(comm, &mtParams, faces, &profile, &field));
 
   /* Solve */
   PetscCall(beginPhase(&run, PHASE_SOLVE));
+  traceBeginStep(TRACE_STEP_SYSTEM);
   PetscCall(solveMaxwellSystem(dm, A, B, G, grid.fem.order, NULL, &X, &solveInfo));
+  traceEndStep();
   PetscCall(endPhase(&run, PHASE_SOLVE));
   PetscCall(logSolve(comm, &solveInfo));
 
