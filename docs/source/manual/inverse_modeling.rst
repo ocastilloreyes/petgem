@@ -235,7 +235,7 @@ Parameter file
    -pc_bddc_coarse_pc_type lu
    -ksp_rtol 1.0e-10
    -im_max_iter                150
-   -im_lbfgs_memory            2
+   -im_lbfgs_memory            5
    -im_lambda                  0.1
    -im_gtol                    1.0e-5
    -im_rms_tol                 1.05
@@ -446,6 +446,9 @@ Common setup
 - Inversion from a uniform 100 Ω·m model with :math:`\lambda = 0.1`. Only the
   ``INVERT`` region is updated. Air and background are fixed in
   ``survey/sigmas_im.txt``.
+- L-BFGS memory 5, initial inverse Hessian scaled with 8 probes
+  (``-im_precond_probes 8``, ``-im_precond_power 0.5``) and
+  ``-ksp_rtol 1e-8`` (``configs/params_im.txt``).
 - Second-order basis functions (:math:`p=2`).
 
 Each case has two meshes built from one ``geometry/mesh.geo``:

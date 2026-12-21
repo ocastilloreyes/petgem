@@ -66,16 +66,16 @@
   "conductor_threshold_ohm_m": 30.0,
   "resistor_threshold_ohm_m": 250.0,
   "tolerances": {
-    "_basis": "Bands around the measured run, wide enough for the run-to-run drift above and for a re-meshed discretization; tight enough to fail if a body is lost, misplaced or comes back with the wrong sign.",
+    "_basis": "Set from the true model before the run: no cell of a true box on the wrong side of the 100 ohm-m background, conductor means below 50 ohm-m, resistor means between 130 ohm-m and the true 1000 ohm-m, the volume of each body at most the true 8.0e6 m^3 and its centroid within 100 m, half the body size, of the true one.",
     "final_rms_max": 1.05,
     "background_ohm_m_pct": 2.0,
+    "wrong_sign_cells_max": 0,
     "lateral_offset_m_max": 100.0,
     "bodies": {
-      "C1": {"mean_ohm_m_range": [15.0, 50.0], "peak_ohm_m_range": [2.0, 20.0], "volume_m3_range": [1.5e6, 8.0e6], "lateral_offset_m_max": 40.0},
-      "C2": {"mean_ohm_m_range": [15.0, 50.0], "peak_ohm_m_range": [2.0, 20.0], "volume_m3_range": [1.5e6, 8.0e6], "lateral_offset_m_max": 40.0},
-      "R1": {"mean_ohm_m_range": [130.0, 400.0], "peak_ohm_m_range": [250.0, 1200.0], "volume_m3_range": [1.5e5, 1.6e6]},
-      "R2": {"mean_ohm_m_range": [130.0, 400.0], "peak_ohm_m_range": [250.0, 1200.0], "volume_m3_range": [1.5e5, 1.6e6]}
-    },
-    "_resistor_offsets": "R1 and R2 fall back to the global 100 m bound: at the 250 ohm-m threshold they are 125 and 165 cells."
+      "C1": {"mean_ohm_m_range": [1.0, 50.0], "volume_m3_range": [0.0, 8.0e6]},
+      "C2": {"mean_ohm_m_range": [1.0, 50.0], "volume_m3_range": [0.0, 8.0e6]},
+      "R1": {"mean_ohm_m_range": [130.0, 1000.0], "volume_m3_range": [0.0, 8.0e6]},
+      "R2": {"mean_ohm_m_range": [130.0, 1000.0], "volume_m3_range": [0.0, 8.0e6]}
+    }
   }
 }

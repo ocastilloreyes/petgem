@@ -889,7 +889,7 @@ _SOLVER_BLOCK = {
 # come from the bundle.
 _IM_TUNING_BLOCK = (
     "-im_max_iter                150\n"
-    "-im_lbfgs_memory            2\n"
+    "-im_lbfgs_memory            5\n"
     "-im_lambda                  0.1\n"
     "-im_gtol                    1.0e-5\n"
     "-im_rms_tol                 1.05\n"

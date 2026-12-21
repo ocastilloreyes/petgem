@@ -119,7 +119,9 @@ second options file:
 ../../build/im.csem -options_file configs/params_im.txt -options_file configs/solver_mumps.txt
 ```
 
-`configs/params_im.txt` sets `-ksp_rtol 1.0e-10`.
+`configs/params_im.txt` sets `-ksp_rtol 1.0e-8`, an L-BFGS memory of 5 and
+the initial inverse Hessian estimated with 8 probes (`-im_precond_probes 8`,
+`-im_precond_power 0.5`).
 
 Clear `outputs/snapshots/` before a new inversion. A run on fewer ranks leaves
 the extra pieces of the previous run, and `analyze_inversion.py` would read

@@ -35,6 +35,8 @@
 #   - Submit this job from examples/im_csem_block.
 #   - The execution environment is loaded from PETGEM_ENV when defined.
 #   - Otherwise, scripts/mn5/set_env.sh is used.
+#   - EXTRA is appended to the command line. A run with other options needs
+#     its own -output_dir: the snapshots go to <output_dir>/snapshots/.
 # ============================================================================
 
 #SBATCH --job-name=block_inv
@@ -71,5 +73,6 @@ echo "Loading environment from:  ${ENV_FILE}"
 
 source "${ENV_FILE}"
 
+# shellcheck disable=SC2086
 srun --hint=nomultithread "${EXECUTABLE}" -options_file "${PARAMS_FILE}" \
-    -options_file "${SOLVER_FILE}"
+    -options_file "${SOLVER_FILE}" ${EXTRA:-}

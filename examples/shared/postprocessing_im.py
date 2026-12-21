@@ -157,7 +157,7 @@ def figure_rms(rms, target, rms_true, outdir):
                label=rf'Target RMS $= {target:g}$')
     if rms_true is not None:
         ax.axhline(rms_true, color='gray', linestyle=':', linewidth=LINE_WIDTH, zorder=1,
-                   label=rf'RMS of the true model $= {rms_true:g}$')
+                   label=rf'RMS of the true model $= {rms_true:.3f}$')
     ax.set_xlabel(r'Evaluation')
     ax.set_ylabel(r'RMS')
     ax.set_xlim(0, len(rms))

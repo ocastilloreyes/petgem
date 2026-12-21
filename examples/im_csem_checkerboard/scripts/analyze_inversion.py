@@ -16,6 +16,8 @@ Reported once for the model:
 
     - initial / final data misfit (RMS), step counts and termination reason
     - background resistivity (median over the earth)
+    - wrong-sign cells: cells inside a true box on the other side of the
+      background (above it in a conductor, below it in a resistor)
     - PASS / FAIL against the documented tolerances
 
 The bodies, their search regions, the detection thresholds and the acceptance
@@ -40,6 +42,7 @@ Reference JSON schema (only the keys this tool reads)::
       "tolerances": {
         "final_rms_max": 1.05,
         "background_ohm_m_pct": 2.0,
+        "wrong_sign_cells_max": 0,
         "lateral_offset_m_max": 100.0,             # global default
         "bodies": {"C1": {"mean_ohm_m_range": [...],   # carries the amplitude check
                           "peak_ohm_m_range": [...],
@@ -77,7 +80,7 @@ def _inside(cx, cy, cz, box):
             (cz >= box["z"][0]) & (cz <= box["z"][1]))
 
 
-def _body_metrics(body, cx, cy, cz, rho, vol, earth, thr_cond, thr_res):
+def _body_metrics(body, cx, cy, cz, rho, vol, earth, background, thr_cond, thr_res):
     """Diagnostics for one body: peak, centroid, offsets, volume, polarity.
 
     The anomaly cells are those in the body's search region that cross the
@@ -92,6 +95,11 @@ def _body_metrics(body, cx, cy, cz, rho, vol, earth, thr_cond, thr_res):
            "true_rho": float(body["resistivity_ohm_m"]),
            "true_centroid": np.array([np.mean(body["box_m"][axis])
                                       for axis in ("x", "y", "z")])}
+    # Cells of the true box on the other side of the background
+    inside = earth & truth
+    wrong = (rho[inside] < background) if resistor else (rho[inside] > background)
+    out["cells"] = int(inside.sum())
+    out["wrong_sign"] = int(wrong.sum())
     if not search.any():
         out.update(peak=np.nan, mean=np.nan, centroid=np.full(3, np.nan),
                    volume=0.0, frac_box=0.0, lat_off=np.nan, ver_off=np.nan,
@@ -149,8 +157,11 @@ def main():
     # NEGATIVE z (the convention both examples use), so the earth is z < 0.
     earth = cz < -1.0
     bg_med = float(np.median(rho[earth]))
-    res = [_body_metrics(body, cx, cy, cz, rho, vol, earth, thr_cond, thr_res)
+    res = [_body_metrics(body, cx, cy, cz, rho, vol, earth, tm["background_ohm_m"],
+                         thr_cond, thr_res)
            for body in bodies]
+    wrong_sign = sum(result["wrong_sign"] for result in res)
+    body_cells = sum(result["cells"] for result in res)
 
     checks = []
 
@@ -199,6 +210,7 @@ def main():
     print("    (vertical offset > 0 = recovered shallower than true; z is negative down)")
     print("    (peak = single-cell extremum in the quadrant; mean = volume-weighted "
           "over the true box)")
+    print(f"    wrong-sign cells  = {wrong_sign} of the {body_cells} inside the true boxes")
 
     print("\nAcceptance checks")
     if rmsf is not None and "final_rms_max" in tol:
@@ -208,6 +220,9 @@ def main():
         p = abs(bg_med - tm["background_ohm_m"]) / tm["background_ohm_m"] * 100
         chk("background resistivity", p <= tol["background_ohm_m_pct"],
             f"{bg_med:.1f} ohm.m ({p:.1f}% off {tm['background_ohm_m']})")
+    if "wrong_sign_cells_max" in tol:
+        chk("wrong-sign cells", wrong_sign <= tol["wrong_sign_cells_max"],
+            f"{wrong_sign} <= {tol['wrong_sign_cells_max']} of {body_cells}")
     for result in res:
         # Polarity
         chk(f"{result['name']}: {result['polarity']} detected", result["detected"],

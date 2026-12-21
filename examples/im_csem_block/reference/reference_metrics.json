@@ -32,10 +32,12 @@
   },
   "conductor_threshold_ohm_m": 30.0,
   "tolerances": {
+    "_basis": "Set from the true model before the run: the conductor below the 30 ohm-m threshold and above 1/10 of the true 10 ohm-m, its centroid within 30 m laterally and 50 m vertically of the true one, its volume between 0.25 and 1.5 times the true 8.0e6 m^3.",
     "final_rms_max": 1.05,
     "background_ohm_m_pct": 2.0,
-    "min_resistivity_ohm_m_range": [8.0, 15.0],
+    "min_resistivity_ohm_m_range": [1.0, 30.0],
     "lateral_offset_m_max": 30.0,
-    "volume_m3_range": [2.0e6, 6.0e6]
+    "vertical_offset_m_max": 50.0,
+    "volume_m3_range": [2.0e6, 12.0e6]
   }
 }

@@ -124,7 +124,7 @@ the direct solver of ``fm.mt``:
    -pc_type lu
    -pc_factor_mat_solver_type mumps
    -im_max_iter                150
-   -im_lbfgs_memory            2
+   -im_lbfgs_memory            5
    -im_lambda                  0.1
    -im_gtol                    1.0e-5
    -im_rms_tol                 1.05
