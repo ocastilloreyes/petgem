@@ -11,20 +11,26 @@
 #   bash compile_petsc.sh                        # PETSc 3.26.0, all steps
 #   PETSC_VERSION=3.27.0 bash compile_petsc.sh   # another PETSc version
 #   bash compile_petsc.sh env                    # only rewrite petgem_env.sh
+#   bash compile_petsc.sh petsc4py               # petsc4py, then petgem_env.sh
 #
 # Steps:
-#   configure | build | install | env | all (default)
+#   configure | build | install | env | all (default) | petsc4py
 #
 # Required input:
 #   PETSc source tree in ${PETSC_BASE}/petsc-v<version>
 #
 # Generated output:
 #   <prefix>/petgem_env.sh
+#   <prefix>/lib/petsc4py (petsc4py step; added to PYTHONPATH by petgem_env.sh)
 #   ${PETSC_BASE}/petsc-current -> <prefix>
 #
 # Notes:
 #   - Run this script on a login node.
 #   - PETSC_BASE is the directory of the PETSc installs (default $HOME/petsc).
+#   - The petsc4py step builds $SRC/src/binding/petsc4py with the Python of
+#     PYTHON_MODULE, which needs Cython >= 3, setuptools and numpy. Without
+#     internet, install Cython from a wheel: pip install --user --no-index
+#     Cython-<version>-cp312-*.whl.
 #   - Every path, module list and compiler below can be overridden through
 #     an environment variable of the same name.
 # ============================================================================
@@ -42,6 +48,7 @@ MPICC="${MPICC:-mpiicc}"
 MPICXX="${MPICXX:-mpiicpc}"
 MPIFC="${MPIFC:-mpiifort}"
 NP="${NP:-8}"
+PYTHON_MODULE="${PYTHON_MODULE:-python/3.12.1}"
 STEP="${1:-all}"
 
 [ -x "$SRC/configure" ] || { echo "ERROR: no PETSc source in $SRC"; exit 1; }
@@ -106,8 +113,24 @@ module load $PINNED
 export PETSC_DIR=$PREFIX
 unset PETSC_ARCH
 EOF
+  if [ -d "$PREFIX/lib/petsc4py/petsc4py" ]; then
+    echo "export PYTHONPATH=$PREFIX/lib/petsc4py\${PYTHONPATH:+:\$PYTHONPATH}" >>"$PREFIX/petgem_env.sh"
+  fi
   ln -sfn "$PREFIX" "$PETSC_BASE/petsc-current"
   echo "wrote $PREFIX/petgem_env.sh; $PETSC_BASE/petsc-current -> $PREFIX"
+}
+
+do_petsc4py() {
+  [ -f "$PREFIX/lib/petsc/conf/variables" ] \
+    || { echo "ERROR: no PETSc install in $PREFIX"; exit 1; }
+  module load "$PYTHON_MODULE"
+  python3 -c "import Cython, setuptools, numpy" \
+    || { echo "ERROR: $PYTHON_MODULE needs Cython >= 3, setuptools and numpy"; exit 1; }
+  rm -rf "$PREFIX/lib/petsc4py"
+  (cd "$SRC/src/binding/petsc4py" \
+    && env -u PETSC_ARCH PETSC_DIR="$PREFIX" python3 -m pip install --no-build-isolation --no-deps --no-index \
+         --target "$PREFIX/lib/petsc4py" .)
+  echo "petsc4py installed in $PREFIX/lib/petsc4py"
 }
 
 case "$STEP" in
@@ -116,5 +139,6 @@ case "$STEP" in
   install)   do_install ;;
   env)       do_env ;;
   all)       do_configure; do_build; do_install; do_env ;;
-  *) echo "usage: $0 [configure|build|install|env|all]"; exit 1 ;;
+  petsc4py)  do_petsc4py; do_env ;;
+  *) echo "usage: $0 [configure|build|install|env|all|petsc4py]"; exit 1 ;;
 esac

@@ -30,6 +30,8 @@
 #   - Submit this job from examples/im_mt_hill.
 #   - The execution environment is loaded from PETGEM_ENV when defined.
 #   - Otherwise, scripts/mn5/set_env.sh is used.
+#   - The kernels are taken from PETGEM_BIN when defined (an install of
+#     scripts/mn5/install_petgem.sh), otherwise from build/.
 #   - EXTRA is appended to the command line. A run with other options needs
 #     its own -output_dir: the snapshots go to <output_dir>/snapshots/.
 # ============================================================================
@@ -50,7 +52,7 @@ set -euo pipefail
 
 ROOT_DIR=../..
 STAGE="${STAGE:?set STAGE, e.g. sbatch --export=ALL,STAGE=topo scripts/run_im.slurm}"
-EXECUTABLE="${ROOT_DIR}/build/im.mt"
+EXECUTABLE="${PETGEM_BIN:-${ROOT_DIR}/build}/im.mt"
 
 # Ensure the script is launched from the expected location.
 if [[ ! -f "${ROOT_DIR}/Makefile" || ! -d configs ]]; then

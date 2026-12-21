@@ -12,6 +12,8 @@
 #
 # Notes:
 #   - PETSC_BASE is the directory of the PETSc installs (default $HOME/petsc).
+#   - A versioned PETGEM install (install_petgem.sh) has its own env.sh,
+#     which loads this PETSc environment and sets PETGEM_BIN and PETGEM_ENV.
 # ============================================================================
 
 # Locate the petgem_env.sh to load.

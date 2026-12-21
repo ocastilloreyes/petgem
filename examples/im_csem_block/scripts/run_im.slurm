@@ -35,6 +35,8 @@
 #   - Submit this job from examples/im_csem_block.
 #   - The execution environment is loaded from PETGEM_ENV when defined.
 #   - Otherwise, scripts/mn5/set_env.sh is used.
+#   - The kernels are taken from PETGEM_BIN when defined (an install of
+#     scripts/mn5/install_petgem.sh), otherwise from build/.
 # ============================================================================
 
 #SBATCH --job-name=block_inv
@@ -55,7 +57,7 @@ ROOT_DIR=../..
 SOLVER="${SOLVER:-bddc}"
 PARAMS_FILE="configs/params_im.txt"
 SOLVER_FILE="configs/solver_${SOLVER}.txt"
-EXECUTABLE="${ROOT_DIR}/build/im.csem"
+EXECUTABLE="${PETGEM_BIN:-${ROOT_DIR}/build}/im.csem"
 
 # Ensure the script is launched from the expected location.
 if [[ ! -f "${ROOT_DIR}/Makefile" || ! -d configs ]]; then
