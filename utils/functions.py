@@ -722,7 +722,11 @@ def _writeArrayAsVec(viewer, arr, name):
 
 
 def _writeVTKFields(cells, coords, conductivity, materials_id, output_vtk):
-    """Emit a VTU with two cell-data fields (conductivity, materials_id)."""
+    """Write the cell fields sigma_x, sigma_y, sigma_z and materials_id.
+
+    materials_id is int64: the legacy VTK 5.1 reader does not accept the
+    vtktypeint32 type that meshio writes for int32 field arrays.
+    """
     cells_arr = np.asarray(cells)
     coords_arr = np.asarray(coords)
     mesh_out = meshio.Mesh(
@@ -732,10 +736,31 @@ def _writeVTKFields(cells, coords, conductivity, materials_id, output_vtk):
             "sigma_x":      [conductivity[:, 0]],
             "sigma_y":      [conductivity[:, 1]],
             "sigma_z":      [conductivity[:, 2]],
-            "materials_id": [materials_id.astype(np.int32)],
+            "materials_id": [materials_id.astype(np.int64)],
         },
     )
     mesh_out.write(output_vtk)
+
+
+SIGMA_LIST_MAX = 10
+
+
+def _printConductivitySummary(conductivity):
+    """Print the distinct cell conductivities, or their range when many."""
+    rows = np.unique(conductivity, axis=0)
+    isotropic = bool(np.all(conductivity == conductivity[:, :1]))
+    if rows.shape[0] <= SIGMA_LIST_MAX:
+        print(f"  Conductivity values     : {rows.shape[0]} distinct (S/m)")
+        for row in rows:
+            count = int(np.count_nonzero(np.all(conductivity == row, axis=1)))
+            value = f"{row[0]:.6g}" if isotropic else " ".join(f"{v:.6g}" for v in row)
+            print(f"    {value:<28} ({count} cells)")
+    else:
+        print(f"  Conductivity values     : {rows.shape[0]} distinct (S/m)")
+        names = ("sigma",) if isotropic else ("sigma_x", "sigma_y", "sigma_z")
+        for i, name in enumerate(names):
+            print(f"    {name:<8} range        : [{conductivity[:, i].min():.6g}, "
+                  f"{conductivity[:, i].max():.6g}]")
 
 
 def writePetgemInputFile(plex, conductivity, materials_id,
@@ -1206,6 +1231,7 @@ def runPreprocessing(*, mode, order, case_dir,
     conductivity[:, 0] = sigma_x[materials_id]
     conductivity[:, 1] = sigma_y[materials_id]
     conductivity[:, 2] = sigma_z[materials_id]
+    _printConductivitySummary(conductivity)
     print("  Conductivity assignment completed")
 
     # 3. Receivers (text → ndarray)
@@ -1289,7 +1315,7 @@ def runPreprocessing(*, mode, order, case_dir,
         writeTdPayload(output_filename, td_time, td_waveform)
     print(f"  Output file: {output_filename}")
     if output_vtk_filename:
-        print(f"  VTU view  : {output_vtk_filename}")
+        print(f"  VTK view  : {output_vtk_filename}")
 
     # 6b. Inverse-only payload: append /observed/<component> and /im_meta.
     # (The sources already live in the unified /sources group above.)
