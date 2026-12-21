@@ -30,8 +30,6 @@
 #   - Submit this job from examples/im_csem_checkerboard.
 #   - The execution environment is loaded from PETGEM_ENV when defined.
 #   - Otherwise, scripts/mn5/set_env.sh is used.
-#   - The kernels are taken from PETGEM_BIN when defined (an install of
-#     scripts/mn5/install_petgem.sh), otherwise from build/.
 # ============================================================================
 
 #SBATCH --job-name=checkerboard_fwd
@@ -52,7 +50,7 @@ set -euo pipefail
 ROOT_DIR=../..
 SOLVER="${SOLVER:-bddc}"
 SOLVER_FILE="configs/solver_${SOLVER}.txt"
-EXECUTABLE="${PETGEM_BIN:-${ROOT_DIR}/build}/fm.csem"
+EXECUTABLE="${ROOT_DIR}/build/fm.csem"
 
 # Each array task solves one frequency.
 FREQS=(1 10 50 100 300 800 1500)

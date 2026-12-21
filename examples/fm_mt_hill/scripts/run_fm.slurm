@@ -23,8 +23,6 @@
 #   - Submit this job from examples/fm_mt_hill.
 #   - The execution environment is loaded from PETGEM_ENV when defined.
 #   - Otherwise, scripts/mn5/set_env.sh is used.
-#   - The kernels are taken from PETGEM_BIN when defined (an install of
-#     scripts/mn5/install_petgem.sh), otherwise from build/.
 # ============================================================================
 
 #SBATCH --job-name=hill_fwd
@@ -43,7 +41,7 @@ set -euo pipefail
 
 ROOT_DIR=../..
 PARAMS_FILE="configs/params.txt"
-EXECUTABLE="${PETGEM_BIN:-${ROOT_DIR}/build}/fm.mt"
+EXECUTABLE="${ROOT_DIR}/build/fm.mt"
 ORDER="${ORDER:?set ORDER, e.g. sbatch --export=ALL,ORDER=2,NSKIN=4}"
 NSKIN="${NSKIN:?set NSKIN, e.g. sbatch --export=ALL,ORDER=2,NSKIN=4}"
 TAG="p${ORDER}_n${NSKIN}"

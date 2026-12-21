@@ -28,8 +28,6 @@
 #   - Submit this job from examples/im_mt_hill.
 #   - The execution environment is loaded from PETGEM_ENV when defined.
 #   - Otherwise, scripts/mn5/set_env.sh is used.
-#   - The kernels are taken from PETGEM_BIN when defined (an install of
-#     scripts/mn5/install_petgem.sh), otherwise from build/.
 #   - 4 GB per rank (2 cores per rank) for the MUMPS factorization.
 # ============================================================================
 
@@ -50,7 +48,7 @@ set -euo pipefail
 
 ROOT_DIR=../..
 MODEL="${MODEL:?set MODEL, e.g. sbatch --export=ALL,MODEL=topo scripts/run_fm.slurm}"
-EXECUTABLE="${PETGEM_BIN:-${ROOT_DIR}/build}/fm.mt"
+EXECUTABLE="${ROOT_DIR}/build/fm.mt"
 
 # Each array task solves one frequency (Hz), as in survey/mt_frequencies.txt.
 FREQS=(300 100 30 10 3 1)

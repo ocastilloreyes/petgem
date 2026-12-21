@@ -26,8 +26,6 @@
 #   - Submit this job from examples/fm_tdcsem_halfspace.
 #   - The execution environment is loaded from PETGEM_ENV when defined.
 #   - Otherwise, scripts/mn5/set_env.sh is used.
-#   - The kernels are taken from PETGEM_BIN when defined (an install of
-#     scripts/mn5/install_petgem.sh), otherwise from build/.
 # ============================================================================
 
 #SBATCH --job-name=tdhs_fwd
@@ -46,7 +44,7 @@ set -euo pipefail
 
 ROOT_DIR=../..
 PARAMS_FILE="configs/params.txt"
-EXECUTABLE="${PETGEM_BIN:-${ROOT_DIR}/build}/fm.tdcsem"
+EXECUTABLE="${ROOT_DIR}/build/fm.tdcsem"
 TAG="p2"
 
 # Ensure the script is launched from the expected location.

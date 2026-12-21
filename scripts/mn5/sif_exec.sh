@@ -26,7 +26,7 @@
 #     PYTHONPATH of the MN5 modules would replace those of the image.
 #   - The kernels of the image use its MPICH without Slurm or fabric support.
 #     Use them for single-node checks only. Production runs use the native
-#     build (compile_petsc.sh, install_petgem.sh).
+#     build (compile_petsc.sh, build_petgem.sh).
 #   - On MN5, 'module load singularity' is run when no runtime is found.
 # ============================================================================
 

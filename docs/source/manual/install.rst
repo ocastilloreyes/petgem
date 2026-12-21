@@ -117,38 +117,35 @@ Set as ``make <target> OPTION=1``:
 
 MareNostrum 5
 -------------
-``scripts/mn5`` keeps one install per PETSc version and one per PETGEM and
-PETSc pair, so several versions coexist:
+Each PETGEM version is a separate copy of the repository named
+``petgem_v<version>`` (the version of ``include/version.h``), built in its own
+``build/`` against one PETSc install of ``scripts/mn5/compile_petsc.sh``:
 
 .. code-block:: text
 
-   $PETSC_BASE/petsc-v3.26.0/install/petgem_env.sh      # compile_petsc.sh
+   $PETSC_BASE/petsc-v3.26.0/install/petgem_env.sh    # compile_petsc.sh
    $PETSC_BASE/petsc-current -> petsc-v3.26.0/install
-   $PETGEM_BASE/petgem-v2.2.0_petsc-3.26.0/             # install_petgem.sh
-       bin/  utils/  obj/  env.sh
-
-``PETSC_BASE`` defaults to ``$HOME/petsc`` and ``PETGEM_BASE`` to
-``$PETSC_BASE/petgem``. The PETGEM label is the version of
-``include/version.h``, followed by the git revision when the checkout is not a
-tag or has local changes (``PETGEM_LABEL`` overrides it).
+   $PETSC_BASE/petgem_v2.2.0/build/                   # build_petgem.sh
+       fm.csem  im.csem  fm.mt  im.mt  fm.tdcsem  petgem  petsc_prefix
 
 .. code-block:: bash
+
+   export PETSC_BASE=/gpfs/scratch/<group>/$USER
 
    # PETSc (login node, once per PETSc version)
    PETSC_VERSION=3.26.0 bash scripts/mn5/compile_petsc.sh
 
-   # PETGEM against that PETSc (once per PETGEM version)
-   PETSC_VERSION=3.26.0 bash scripts/mn5/install_petgem.sh
+   # PETGEM (login node, once per copy)
+   cd $PETSC_BASE/petgem_v2.2.0
+   PETSC_VERSION=3.26.0 bash scripts/mn5/build_petgem.sh
 
-   # Activate one install and submit jobs with it
-   source $PETGEM_BASE/petgem-v2.2.0_petsc-3.26.0/env.sh
-   sbatch scripts/run_fm.slurm
-
-``env.sh`` loads the PETSc modules and ``PETSC_DIR``, puts its ``bin/`` first in
-``PATH`` (removing the ``bin/`` of other installs) and exports ``PETGEM_BIN``,
-``PETGEM_ENV``, ``PETGEM_HOME`` and ``PETGEM_UTILS``. The job scripts of the
-examples run the kernels of ``PETGEM_BIN`` and source ``PETGEM_ENV``. Without
-them they use ``build/`` and ``scripts/mn5/set_env.sh``.
+``build_petgem.sh`` stops when the directory name does not match the version
+(a suffix after ``-`` or ``_`` is accepted). It records the PETSc install in
+``build/petsc_prefix`` and rebuilds from scratch when the PETSc install
+changes. ``scripts/mn5/set_env.sh`` of the same copy loads that install
+(``PETSC_PREFIX`` and ``PETSC_VERSION`` take precedence). The job scripts of
+the examples run the binaries of ``build/`` and source ``set_env.sh`` of the
+copy they are submitted from.
 
 Singularity/Apptainer
 ---------------------
@@ -176,15 +173,15 @@ runs it as a one-node job, for meshes that exceed a login node:
    # Login node
    bash scripts/mn5/sif_exec.sh python3 utils/preprocess.py -mode fm.csem ...
 
-   # Compute node (2 GB per core: --cpus-per-task sets the memory)
-   cd examples/fm_mt_hill
-   sbatch --cpus-per-task=32 --export=ALL,PETGEM_DIR=$PWD/../.. \
-       ../../scripts/mn5/run_sif.slurm bash scripts/build_bundles.sh
+   # Compute node, from the repository root (2 GB per core: --cpus-per-task
+   # sets the memory)
+   sbatch --cpus-per-task=32 --export=ALL,PETGEM_DIR=$PWD \
+       scripts/mn5/run_sif.slurm bash examples/fm_mt_hill/scripts/build_bundles.sh 2 4
 
 ``SIF`` selects the image (default ``petgem-env.sif`` in the repository) and
 ``SIF_BIND`` the extra bind paths. The host environment is not passed to the
 container. The kernels of the image use its MPICH, without Slurm or fabric
-support, so simulations on MN5 use the native install.
+support, so simulations on MN5 use the native build.
 
 Python helpers
 --------------

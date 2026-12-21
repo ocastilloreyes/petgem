@@ -11,10 +11,11 @@
 #   sbatch --export=ALL,PETGEM_DIR=/path/to/petgem \
 #       /path/to/petgem/scripts/mn5/run_sif.slurm <command> [args...]
 #
-#   sbatch --export=ALL,PETGEM_DIR=$PWD/../.. ../../scripts/mn5/run_sif.slurm \
-#       bash scripts/build_bundles.sh
-#   sbatch --cpus-per-task=32 --export=ALL,PETGEM_DIR=$PWD/../.. \
-#       ../../scripts/mn5/run_sif.slurm python3 ../../utils/preprocess.py -mode fm.mt ...
+#   (from the repository root)
+#   sbatch --export=ALL,PETGEM_DIR=$PWD scripts/mn5/run_sif.slurm \
+#       bash examples/fm_csem_marine/scripts/build_bundles.sh 1
+#   sbatch --cpus-per-task=32 --export=ALL,PETGEM_DIR=$PWD scripts/mn5/run_sif.slurm \
+#       python3 utils/preprocess.py -mode fm.mt ...
 #
 #   PETGEM_DIR     PETGEM root (required)
 #   SIF, SIF_BIND  as in sif_exec.sh
