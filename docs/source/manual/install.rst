@@ -175,7 +175,7 @@ runs it as a one-node job, for meshes that exceed a login node:
 
    # Compute node, from the repository root (2 GB per core: --cpus-per-task
    # sets the memory)
-   sbatch --cpus-per-task=32 --export=ALL,PETGEM_DIR=$PWD \
+   sbatch --account=<account> --qos=<queue> --cpus-per-task=32 --export=ALL,PETGEM_DIR=$PWD \
        scripts/mn5/run_sif.slurm bash examples/fm_mt_hill/scripts/build_bundles.sh 2 4
 
 ``SIF`` selects the image (default ``petgem-env.sif`` in the repository) and

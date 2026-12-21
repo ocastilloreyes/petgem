@@ -8,14 +8,14 @@
 # on large meshes).
 #
 # Usage (from the directory the command expects):
-#   sbatch --export=ALL,PETGEM_DIR=/path/to/petgem \
+#   sbatch --account=<account> --qos=<queue> --export=ALL,PETGEM_DIR=/path/to/petgem \
 #       /path/to/petgem/scripts/mn5/run_sif.slurm <command> [args...]
 #
 #   (from the repository root)
-#   sbatch --export=ALL,PETGEM_DIR=$PWD scripts/mn5/run_sif.slurm \
-#       bash examples/fm_csem_marine/scripts/build_bundles.sh 1
-#   sbatch --cpus-per-task=32 --export=ALL,PETGEM_DIR=$PWD scripts/mn5/run_sif.slurm \
-#       python3 utils/preprocess.py -mode fm.mt ...
+#   sbatch --account=<account> --qos=<queue> --export=ALL,PETGEM_DIR=$PWD \
+#       scripts/mn5/run_sif.slurm bash examples/fm_csem_marine/scripts/build_bundles.sh 1
+#   sbatch --account=<account> --qos=<queue> --cpus-per-task=32 --export=ALL,PETGEM_DIR=$PWD \
+#       scripts/mn5/run_sif.slurm python3 utils/preprocess.py -mode fm.mt ...
 #
 #   PETGEM_DIR     PETGEM root (required)
 #   SIF, SIF_BIND  as in sif_exec.sh
@@ -37,8 +37,8 @@
 #SBATCH --time=01:00:00
 
 # Adapt these settings to your HPC system.
-#SBATCH --account=bsc115
-#SBATCH --qos=gp_debug
+#SBATCH --account=<ACCOUNT>
+#SBATCH --qos=<QUEUE>
 
 set -euo pipefail
 

@@ -4,7 +4,8 @@
 # Static checks
 #
 # This script checks the format of the C sources with clang-format and the
-# syntax of the Python and shell files.
+# syntax of the Python and shell files, and that the job scripts hold
+# placeholders for the account, QoS, partition and reservation.
 #
 # Usage:
 #   bash scripts/ci/check_static.sh
@@ -22,5 +23,12 @@ find utils tests examples scripts docs/source/conf.py -name '*.py' -print0 \
 
 find scripts tests examples \( -name '*.sh' -o -name '*.slurm' \) -print0 \
   | xargs -0 -n 1 bash -n
+
+if grep -rnE --include='*.slurm' --include='*.sh' \
+     '^#SBATCH[[:space:]]+(--(account|qos|partition|reservation)=|-[Aqp][[:space:]]*)[^<[:space:]]' \
+     scripts tests examples; then
+  echo "ERROR: #SBATCH account, qos, partition or reservation without a <placeholder>" >&2
+  exit 1
+fi
 
 echo "check_static: PASS"
