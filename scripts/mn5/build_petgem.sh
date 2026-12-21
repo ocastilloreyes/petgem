@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 # ============================================================================
-# PETGEM build on MareNostrum 5
+# PETGEM build on MareNostrum 5 (MN5)
 #
 # This script builds the PETGEM copy it belongs to in its build/ directory
 # against one PETSc install of compile_petsc.sh, and records that install in

@@ -23,7 +23,7 @@
 #   - The image is built from docker/ci-image.txt on a machine with internet:
 #       apptainer build petgem-env.sif docker://$(cat docker/ci-image.txt)
 #   - The host environment is not passed (--cleanenv): the PETSC_DIR and
-#     PYTHONPATH of the MN5 modules would replace those of the image.
+#     PYTHONPATH of the MareNostrum 5 (MN5) modules would replace those of the image.
 #   - The kernels of the image use its MPICH without Slurm or fabric support.
 #     Use them for single-node checks only. Production runs use the native
 #     build (compile_petsc.sh, build_petgem.sh).

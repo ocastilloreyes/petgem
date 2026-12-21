@@ -78,8 +78,8 @@ python3 examples/fm_tdcsem_halfspace/scripts/postprocess.py -order 2
 `t_peak = μσρ²/10`, and passes when the median misfit over `[t_peak, -t_max]`
 is within `-tolerance` (%) for both receivers (defaults `0.3` s and `3` %).
 
-On MareNostrum 5 (56 MPI tasks with 2 cores each, order 2, 552 080 DOFs, MUMPS
-Cholesky) the run takes 961 time steps, 19 operator setups and 5 min. The median
+On MareNostrum 5 (MN5), with 56 MPI tasks of 2 cores each and MUMPS Cholesky,
+the order 2 run (552 080 dofs) takes 961 time steps, 19 operator setups and 5 min. The median
 misfit over `[t_peak, 0.3]` s is 0.08 % at 1000 m and 0.10 % at 2000 m. From
 `0.01` s the response departs from Eq. (A.8): the median misfit is 0.2 % in
 `[1e-2, 1e-1)` s, 2 % in `[1e-1, 1)` s and 50 % at `1` s.

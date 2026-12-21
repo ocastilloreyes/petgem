@@ -144,9 +144,9 @@ $DOCKER python3 examples/im_mt_hill/scripts/analyze_inversion.py -stage block
 | `run_im.slurm`             | `<STAGE>/responses_im_p2.h5`, `<STAGE>/snapshots/`           |
 | `analyze_inversion.py`     | `<STAGE>/hill_metrics.json`, `<STAGE>/hill_sections.png`     |
 
-`<F>` is the frequency in Hz as written in `survey/mt_frequencies.txt`. Set
-`--account` and `--qos` in the SLURM scripts, or give them to `sbatch`
-(`-A`, `-q`). Each rank has 2 cores (4 GB on MareNostrum 5).
+`<F>` is the frequency in Hz as written in `survey/mt_frequencies.txt`. The SLURM
+scripts hold placeholders for the account and the QoS: give them to `sbatch`
+(`--account`, `--qos`). Each rank has 2 cores, 4 GB on MareNostrum 5 (MN5).
 
 ## Checks
 

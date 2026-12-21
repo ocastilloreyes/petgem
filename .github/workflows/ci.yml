@@ -192,8 +192,8 @@ jobs:
           cd /tmp
           python3 -c "import petgem; print(petgem.__version__)"
 
-  # Preprocessing in the CI image converted to Singularity, through the MN5
-  # wrapper scripts/mn5/sif_exec.sh.
+  # Preprocessing in the CI image converted to Singularity, through the
+  # MareNostrum 5 (MN5) wrapper scripts/mn5/sif_exec.sh.
   container:
     needs: changes
     if: github.base_ref == 'master' || github.event_name == 'workflow_dispatch'

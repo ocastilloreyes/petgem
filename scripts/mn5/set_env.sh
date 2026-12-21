@@ -1,5 +1,5 @@
 # ============================================================================
-# PETGEM runtime environment on MareNostrum 5
+# PETGEM runtime environment on MareNostrum 5 (MN5)
 #
 # This file loads the modules and PETSC_DIR written by compile_petsc.sh.
 # It must be sourced, not executed. The job scripts in examples/ source it

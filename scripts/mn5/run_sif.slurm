@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 # ============================================================================
-# Preprocessing job inside the petgem-env image on MN5
+# Preprocessing job inside the petgem-env image on MareNostrum 5 (MN5)
 #
 # This job runs one command with scripts/mn5/sif_exec.sh on one node, for
 # preprocessing that exceeds a login node (gmsh meshes, utils/preprocess.py

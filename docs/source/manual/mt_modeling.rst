@@ -126,7 +126,7 @@ compared in the first-quadrant convention of the references,
 
 Results
 ^^^^^^^
-Runs on MareNostrum 5 (MUMPS) with the meshes of `Castillo-Reyes et al. (2022)`_.
+Runs on MareNostrum 5 (MN5) with MUMPS and the meshes of `Castillo-Reyes et al. (2022)`_.
 Median misfit against `EMMI3D`_:
 
 .. list-table::

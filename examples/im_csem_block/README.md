@@ -108,8 +108,8 @@ docker run --rm -u $(id -u):$(id -g) -v "$PWD":/workspace -w /workspace petgem-e
     bash examples/im_csem_block/scripts/build_bundles.sh fm
 ```
 
-Set your site's `--account` and `--qos`/`--partition` in the SLURM scripts
-before submitting. Without SLURM, run their `mpirun` line directly.
+The SLURM scripts hold placeholders for the account and the QoS: give them to
+`sbatch` (`--account`, `--qos`). Without SLURM, run their `mpirun` line directly.
 
 The solves use `configs/solver_bddc.txt`; `SOLVER=mumps` switches to
 `configs/solver_mumps.txt`. The presets work with either kernel, given as a

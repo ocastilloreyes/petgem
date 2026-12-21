@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 # ============================================================================
-# PETSc build for PETGEM on MareNostrum 5
+# PETSc build for PETGEM on MareNostrum 5 (MN5)
 #
 # This script configures, builds and installs PETSc with the options PETGEM
 # needs (complex scalars, 64-bit indices, MUMPS, ParMETIS, HDF5). It then
