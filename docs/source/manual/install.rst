@@ -115,6 +115,77 @@ Set as ``make <target> OPTION=1``:
    * - ``NO_COLOR=1``
      - Disable colored build output
 
+MareNostrum 5
+-------------
+``scripts/mn5`` keeps one install per PETSc version and one per PETGEM and
+PETSc pair, so several versions coexist:
+
+.. code-block:: text
+
+   $PETSC_BASE/petsc-v3.26.0/install/petgem_env.sh      # compile_petsc.sh
+   $PETSC_BASE/petsc-current -> petsc-v3.26.0/install
+   $PETGEM_BASE/petgem-v2.2.0_petsc-3.26.0/             # install_petgem.sh
+       bin/  utils/  obj/  env.sh
+
+``PETSC_BASE`` defaults to ``$HOME/petsc`` and ``PETGEM_BASE`` to
+``$PETSC_BASE/petgem``. The PETGEM label is the version of
+``include/version.h``, followed by the git revision when the checkout is not a
+tag or has local changes (``PETGEM_LABEL`` overrides it).
+
+.. code-block:: bash
+
+   # PETSc (login node, once per PETSc version)
+   PETSC_VERSION=3.26.0 bash scripts/mn5/compile_petsc.sh
+
+   # PETGEM against that PETSc (once per PETGEM version)
+   PETSC_VERSION=3.26.0 bash scripts/mn5/install_petgem.sh
+
+   # Activate one install and submit jobs with it
+   source $PETGEM_BASE/petgem-v2.2.0_petsc-3.26.0/env.sh
+   sbatch scripts/run_fm.slurm
+
+``env.sh`` loads the PETSc modules and ``PETSC_DIR``, puts its ``bin/`` first in
+``PATH`` (removing the ``bin/`` of other installs) and exports ``PETGEM_BIN``,
+``PETGEM_ENV``, ``PETGEM_HOME`` and ``PETGEM_UTILS``. The job scripts of the
+examples run the kernels of ``PETGEM_BIN`` and source ``PETGEM_ENV``. Without
+them they use ``build/`` and ``scripts/mn5/set_env.sh``.
+
+Singularity/Apptainer
+---------------------
+Preprocessing needs Gmsh, petsc4py, meshio and h5py. On MN5 they come from the
+CI image converted to Singularity. MN5 has no internet, so the image is built
+elsewhere and copied:
+
+.. code-block:: bash
+
+   # On a machine with Apptainer and internet
+   apptainer build petgem-env.sif "docker://$(cat docker/ci-image.txt)"
+
+   # Or from the local docker image, with the Apptainer container
+   docker run --rm --privileged -v /var/run/docker.sock:/var/run/docker.sock \
+       -v "$PWD":/work -w /work ghcr.io/apptainer/apptainer:latest \
+       apptainer build petgem-env.sif docker-daemon://petgem-env:latest
+
+``scripts/mn5/sif_exec.sh`` runs any command inside the image, with the same
+paths as outside it (the repository, the current directory and
+``/gpfs/scratch`` and ``/gpfs/projects`` are bound). ``scripts/mn5/run_sif.slurm``
+runs it as a one-node job, for meshes that exceed a login node:
+
+.. code-block:: bash
+
+   # Login node
+   bash scripts/mn5/sif_exec.sh python3 utils/preprocess.py -mode fm.csem ...
+
+   # Compute node (2 GB per core: --cpus-per-task sets the memory)
+   cd examples/fm_mt_hill
+   sbatch --cpus-per-task=32 --export=ALL,PETGEM_DIR=$PWD/../.. \
+       ../../scripts/mn5/run_sif.slurm bash scripts/build_bundles.sh
+
+``SIF`` selects the image (default ``petgem-env.sif`` in the repository) and
+``SIF_BIND`` the extra bind paths. The host environment is not passed to the
+container. The kernels of the image use its MPICH, without Slurm or fabric
+support, so simulations on MN5 use the native install.
+
 Python helpers
 --------------
 The scripts under ``utils/`` run directly from a clone and always use the code
