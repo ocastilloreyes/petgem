@@ -19,10 +19,10 @@ code, selected by a subcommand or by ``-mode``:
 .. code-block:: bash
 
    # Select the kernel with a subcommand
-   petgem fm.csem -options_file params.txt
+   mpirun -n 4 build/petgem fm.csem -options_file params.txt
 
    # Select the kernel with -mode
-   petgem -mode fm.csem -options_file params.txt
+   mpirun -n 4 build/petgem -mode fm.csem -options_file params.txt
 
 The kernel name is used unchanged everywhere: binaries, dispatcher
 subcommands, the preprocessing ``-mode`` and the ``simulation_type`` attribute
@@ -77,8 +77,11 @@ rejects those of the other modes:
      - ``-mt_frequency_filename`` (one or more frequencies),
        ``-observed_filename``
 
-``-output_vtk model.vtu`` also writes the conductivity model for ParaView.
-``python3 utils/preprocess.py -h`` lists every argument.
+Preprocessing prints the conductivity values of the model: every distinct
+value with its number of cells when there are at most 10, the range of each
+component otherwise. ``-output_vtk model.vtu`` (or ``model.vtk``) also writes
+``sigma_x``, ``sigma_y``, ``sigma_z`` and ``materials_id`` of every cell for
+ParaView. ``python3 utils/preprocess.py -h`` lists every argument.
 
 Common kernel options
 ---------------------
@@ -120,7 +123,8 @@ comma.
      - Content
    * - ``Run``
      - Kernel, PETGEM and PETSc versions, MPI ranks (and teams), start time;
-       with ``-petgem_teams auto``, the team count and its reason
+       with ``-petgem_teams auto``, the teams, the ranks per team and the rule
+       that chose them
    * - ``Files``
      - Input bundle and output file; inversion kernels: external observed
        data, VTU snapshot directory and interval, sensitivity VTU
@@ -189,10 +193,12 @@ The cases in ``examples/`` share one layout: ``geometry/``, ``survey/``,
      - Homogeneous unit cube used by the test suite (:ref:`fd-examples`)
    * - ``examples/fm_csem_marine``
      - ``fm.csem``
-     - Marine CSEM model with a thin resistive layer, total and secondary-field formulations (:ref:`fd-examples`)
+     - Marine CSEM model with a thin resistive layer, total and
+       secondary-field formulations (:ref:`fd-examples`)
    * - ``examples/fm_tdcsem_halfspace``
      - ``fm.tdcsem``
-     - Half-space time-domain CSEM with an analytical solution (:ref:`td-examples`)
+     - Half-space time-domain CSEM with an analytical solution
+       (:ref:`td-examples`)
    * - ``examples/fm_mt_hill``
      - ``fm.mt``
      - MT trapezoidal hill with two reference solutions (:ref:`mt-examples`)
@@ -206,4 +212,4 @@ The cases in ``examples/`` share one layout: ``geometry/``, ``survey/``,
    * - ``examples/im_mt_hill``
      - ``im.mt``
      - Trapezoidal hill: uniform earth from a 1000 Ω·m start, then a
-       conductive block below the hill (:doc:`mt_inverse_modeling`)
+       conductive block below the hill (:ref:`mt-inverse-examples`)

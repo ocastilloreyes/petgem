@@ -8,16 +8,17 @@ systems. A Docker image with the full dependency stack is provided.
 Requirements
 ------------
 - `PETSc <https://petsc.org/release/>`_ built with MPI and **complex** scalars.
-  The configuration used by the project image is:
+  The Docker image configures it with:
 
   .. code-block:: bash
 
      # Configure PETSc with complex scalars
      ./configure --with-cc=gcc --with-cxx=g++ --with-fc=gfortran \
                  --download-mpich --download-fblaslapack \
-                 --with-scalar-type=complex --download-mumps --download-scalapack \
-                 --download-ptscotch --download-cmake --with-debugging=1 \
-                 --download-hdf5 --download-triangle
+                 --with-scalar-type=complex --with-64-bit-indices \
+                 --download-mumps --download-scalapack --download-ptscotch \
+                 --download-hdf5 --download-triangle --download-cmake \
+                 --with-debugging=0 --with-fortran-bindings=0
 
 - ``petsc4py`` (used by the Python preprocessing).
 - `Gmsh <http://gmsh.info/>`_ - mesh generation.
@@ -28,8 +29,9 @@ Requirements
 - ``doxygen`` plus the packages in ``docs/requirements.txt`` - optional, to
   build the documentation.
 
-``PETSC_DIR`` and ``PETSC_ARCH`` must be set. The Makefile stops with an
-explicit error if ``PETSC_DIR`` does not point at a PETSc installation.
+The Makefile reads ``PETSC_DIR``, and ``PETSC_ARCH`` for a PETSc built in its
+source tree (a ``--prefix`` install needs only ``PETSC_DIR``). It stops with
+an error if ``PETSC_DIR`` does not point at a PETSc installation.
 
 Docker
 ------
@@ -87,10 +89,14 @@ Makefile targets
      - Description
    * - ``all`` (default)
      - Build ``fm.csem``, ``fm.tdcsem``, ``fm.mt``, ``im.csem``, ``im.mt`` and ``petgem``
+   * - ``mms``
+     - Build the verification program ``build/mms`` (see :doc:`testing`)
    * - ``clean``
      - Remove ``build/`` and object files
    * - ``docs``
-     - Build the documentation (Doxygen XML + API stubs + Sphinx HTML)
+     - Build the HTML documentation (Doxygen XML, API pages, Sphinx)
+   * - ``docs_pdf``
+     - Build the PDF documentation (needs ``xelatex`` and ``latexmk``)
    * - ``clean_doc``
      - Remove generated documentation artifacts
    * - ``help``
@@ -108,8 +114,8 @@ Set as ``make <target> OPTION=1``:
    * - ``USE_EXTRAE=1``
      - Build with Extrae instrumentation (requires ``EXTRAE_HOME``)
    * - ``USE_INTEL=1``
-     - Force Intel compiler flags. Auto-detected from PETSc's ``$(PCC)``, so it
-       is normally not needed; ``USE_INTEL=0`` forces gcc-style flags.
+     - Force Intel compiler flags. They are detected from PETSc's ``$(PCC)``.
+       ``USE_INTEL=0`` forces gcc flags.
    * - ``V=1``
      - Echo full compiler and linker command lines
    * - ``NO_COLOR=1``
@@ -149,6 +155,7 @@ The job scripts of ``scripts/mn5`` and ``examples/`` hold the placeholders
 
 .. code-block:: bash
 
+   # From an example directory
    sbatch --account=<account> --qos=<queue> scripts/run_fm.slurm
 
    # Or once per session
@@ -158,7 +165,8 @@ Builds
 ******
 Each PETGEM version is a separate copy of the repository named
 ``petgem_v<version>`` (the version of ``include/version.h``), built in its own
-``build/`` against one PETSc install of ``scripts/mn5/compile_petsc.sh``:
+``build/`` against one PETSc install of ``scripts/mn5/compile_petsc.sh``.
+The PETSc source of each version is unpacked in ``$PETSC_BASE/petsc-v<version>``:
 
 .. code-block:: text
 
@@ -170,12 +178,12 @@ Each PETGEM version is a separate copy of the repository named
 .. code-block:: bash
 
    export PETSC_BASE=/gpfs/scratch/<group>/$USER
+   cd $PETSC_BASE/petgem_v2.2.0
 
    # PETSc (login node, once per PETSc version)
    PETSC_VERSION=3.26.0 bash scripts/mn5/compile_petsc.sh
 
    # PETGEM (login node, once per copy)
-   cd $PETSC_BASE/petgem_v2.2.0
    PETSC_VERSION=3.26.0 bash scripts/mn5/build_petgem.sh
 
 ``build_petgem.sh`` stops when the directory name does not match the version

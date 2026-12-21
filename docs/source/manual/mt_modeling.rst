@@ -5,7 +5,7 @@ MT modeling
 ``fm.mt`` computes the 3D magnetotelluric response of a conductivity model at
 one frequency: the fields of the x and y polarizations, and the impedance
 tensor, apparent resistivity, phase and tipper at the receivers. It uses the
-same discretization and solver as ``fm.csem``. There is no source inside the
+same discretization as ``fm.csem``. There is no source inside the
 domain. The excitation enters through a boundary condition built from a 1D
 field (see :doc:`method`).
 
@@ -33,9 +33,9 @@ with one frequency in Hz (``#`` comments allowed):
    # Frequency (Hz)
    2.0
 
-A sounding over several frequencies needs one bundle per frequency;
+A sounding over several frequencies needs one bundle per frequency.
 ``scripts/mn5/run_fm_sweep.slurm`` runs the bundles concurrently in one
-Slurm allocation, ``scripts/generic/run_fm_sweep.sh`` with ``mpirun``.
+Slurm allocation, and ``scripts/generic/run_fm_sweep.sh`` with ``mpirun``.
 
 Kernel options
 --------------
@@ -83,12 +83,13 @@ model, and ``fm.mt`` returns :math:`\rho_{xy} = \rho_{yx} = 100` Ω·m and
 
 Trapezoidal hill (``examples/fm_mt_hill``)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-The 3D trapezoidal hill used in `Castillo-Reyes et al.
-(2022)`_: a 100 Ω·m half-space with a 450 m high hill (top
-450 × 450 m, base 2000 × 2000 m) under air (``1e8`` Ω·m), at 2 Hz. The 41
-stations lie along ``y = 0``, ``x = -2000 … 2000`` m, 2.1 m below the surface.
-The domain is the cube ``[-L, L]^3`` with ``L = 2000 + nskin·3500`` m, i.e. the
-boundaries are ``nskin`` skin depths away from the survey.
+The 3D trapezoidal hill of `Nam et al. (2007)`_, also used in
+`Castillo-Reyes et al. (2022)`_: a 100 Ω·m half-space with a 450 m high hill
+(top 450 × 450 m, base 2000 × 2000 m) under air (``1e8`` Ω·m), at 2 Hz. The
+41 stations lie along ``y = 0``, ``x = -2000 … 2000`` m, 2.1 m below the
+surface. The domain is the cube ``[-L, L]^3`` with ``L = 2000 + nskin·3500``
+m, so the boundaries are ``nskin`` skin depths (3.5 km at 2 Hz) away from
+the survey.
 
 The case ships two references at 2 Hz:
 
@@ -126,8 +127,8 @@ compared in the first-quadrant convention of the references,
 
 Results
 ^^^^^^^
-Runs on MareNostrum 5 (MN5) with MUMPS and the meshes of `Castillo-Reyes et al. (2022)`_.
-Median misfit against `EMMI3D`_:
+Runs on MareNostrum 5 (MN5) with MUMPS and the meshes of
+`Castillo-Reyes et al. (2022)`_. Median misfit against `EMMI3D`_:
 
 .. list-table::
    :header-rows: 1
@@ -171,10 +172,12 @@ Median misfit against `EMMI3D`_:
 
 With ``nskin = 10``, ``fm.mt`` and the published responses differ by at most
 0.44 % in apparent resistivity and 0.24° in phase over the 41 stations, for
-both orders. With ``nskin = 1`` the apparent resistivity is about 16 % low and
-the phase is within 0.3°; from ``nskin = 2`` both are within 1.7 % and 0.8°.
-The published responses, computed with Eq. (11) of the paper, are within
-2.5-5.4 % in apparent resistivity and about 6° low in phase at ``nskin = 1``.
+both orders. Against `EMMI3D`_, at ``nskin = 1`` the apparent resistivity of
+``fm.mt`` is about 16 % low and its phase is within 0.3°. From ``nskin = 2``
+both are within 1.7 % and 0.8°. At ``nskin = 1`` the published responses,
+computed with the boundary field of Eq. (11) of the paper (see
+:doc:`method`), differ from `EMMI3D`_ by 2.5-5.4 % in apparent resistivity
+and are about 6° low in phase.
 
 .. figure:: /_static/images/mt_hill_p2.png
    :alt: Apparent resistivity and phase of fm.mt and EMMI3D along the profile
@@ -182,7 +185,8 @@ The published responses, computed with Eq. (11) of the paper, are within
    :width: 100%
 
    Apparent resistivity and phase at 2 Hz along ``y = 0`` at order 2, for
-   ``nskin = 1`` to ``10``, against `EMMI3D`_.
+   ``nskin = 1`` to ``10``, against `EMMI3D`_. The curves of ``nskin = 4``
+   to ``10`` overlap. Phases in the first-quadrant convention.
 
 References
 ~~~~~~~~~~
@@ -196,5 +200,6 @@ References
   massively parallel computing platforms
   <https://doi.org/10.1016/j.cageo.2021.105030>`__. Computers & Geosciences 160, 105030.
 
+.. _Nam et al. (2007): https://doi.org/10.1111/j.1365-2478.2007.00614.x
 .. _Castillo-Reyes et al. (2022): https://doi.org/10.1016/j.cageo.2021.105030
 .. _EMMI3D: https://doi.org/10.1093/gji/ggt066

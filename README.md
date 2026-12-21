@@ -54,7 +54,7 @@ and the [Barcelona Supercomputing Center (BSC)](https://www.bsc.es/es/discover-b
 
 A `petgem` dispatcher runs any of them. A small Python package in `utils/`
 builds the HDF5 input files and reads the results.
-  
+
 ## Dependencies
 
 - [PETSc](https://petsc.org/) with **complex scalars**, MPI, MUMPS and HDF5, plus `petsc4py`

@@ -21,10 +21,10 @@ so on. Number physical volumes consecutively from 1, and provide one
 For a **VTK** mesh there are no Gmsh physical tags. The per-cell region is read
 from an integer **cell-data array**, auto-detected among ``cell_scalars``,
 ``materials_id``, ``material_id``, ``MaterialID``, ``material``, and
-``CellEntityIds``. Its codes need not be contiguous or 0-based: the preprocess
+``CellEntityIds``. Its codes need not be contiguous or 0-based: preprocessing
 maps the distinct codes to 0-based ids in **ascending order**, so ``sigmas.txt``
 row ``i`` corresponds to the ``i``-th smallest code (codes ``{10, 20, 30, 40}``
-map to rows ``{0, 1, 2, 3}``). The preprocess prints the resulting
+map to rows ``{0, 1, 2, 3}``). Preprocessing prints the resulting
 ``code -> row`` table with per-region cell counts, and stops if there are more
 codes than ``sigmas.txt`` rows.
 
@@ -47,7 +47,7 @@ Pass the ``.msh`` to ``utils/preprocess.py`` with ``-mesh_filename``.
 
 Write the mesh in the MSH 2.2 format (``Mesh.MshFileVersion = 2.2;`` in the
 ``.geo``, as in the shipped examples). With MSH 4 and several physical volumes,
-meshio returns one tetrahedral block per volume and the preprocess reads only
+meshio returns one tetrahedral block per volume and preprocessing reads only
 the first.
 
 VTK input

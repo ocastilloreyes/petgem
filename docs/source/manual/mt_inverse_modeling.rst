@@ -64,8 +64,9 @@ standard error stops the run.
 
 Fixed cells
 ~~~~~~~~~~~
-The boundary field of ``fm.mt`` on :math:`\Gamma_2`-:math:`\Gamma_5` is the 1D
-solution of the layered conductivity of those faces, and :math:`\Gamma_6`
+The boundary field of ``fm.mt`` on the lateral faces
+(:math:`\Gamma_2`-:math:`\Gamma_5`, see :doc:`method`) is the 1D solution of
+the layered conductivity of those faces, and the bottom face :math:`\Gamma_6`
 takes :math:`H = 0`. The cells with a face on :math:`\Gamma_2`-:math:`\Gamma_6`
 are therefore always fixed, so the right-hand side does not depend on the free
 cells. ``-im_mt_core_box`` also fixes every cell whose centroid lies outside a
@@ -75,9 +76,9 @@ Kernel options
 --------------
 ``im.mt`` takes the common options of :doc:`overview`, the teams of
 :doc:`inverse_modeling` (``-petgem_teams``, ``-petgem_team_schedule``), the
-inversion options of :doc:`inverse_modeling` (``-im_max_iter``, ``-im_lbfgs_memory``,
-``-im_lambda``, ``-im_anisotropy``, ``-im_lambda_anisotropy``, ``-im_gtol``,
-``-im_rms_tol``, ``-im_rms_rtol``,
+inversion options of :doc:`inverse_modeling` (``-im_max_iter``,
+``-im_lbfgs_memory``, ``-im_lambda``, ``-im_anisotropy``,
+``-im_lambda_anisotropy``, ``-im_gtol``, ``-im_rms_tol``, ``-im_rms_rtol``,
 ``-im_rms_stall_window``, ``-im_fixed_materials``,
 ``-im_snapshot_interval``, ``-im_restart``, ``-im_huber``,
 ``-im_precond_probes``, ``-im_precond_power``, ``-im_precond_refresh``,
@@ -107,7 +108,7 @@ inversion options of :doc:`inverse_modeling` (``-im_max_iter``, ``-im_lbfgs_memo
      - Tipper floor :math:`f_T`, absolute.
    * - ``-im_mt_core_box``
      - none
-     - ``xmin,xmax,ymin,ymax,zmin,zmax`` (m); cells with the centroid outside
+     - ``xmin,xmax,ymin,ymax,zmin,zmax`` (m). Cells with the centroid outside
        are fixed.
 
 Parameter file
@@ -171,7 +172,7 @@ functions).
 .. code-block:: bash
 
    # Sensitivity and uncertainty of the recovered model
-   mpirun -n 4 build/im.mt -options_file params.txt -im_restart output/responses_p2.h5 \
+   mpirun -n 4 build/im.mt -options_file params.txt -im_restart outputs/responses_p2.h5 \
        -output_filename jacobian_p2 -im_jacobian -im_posterior
 
 .. _mt-inverse-examples:
@@ -181,15 +182,18 @@ Examples
 Trapezoidal hill (``examples/im_mt_hill``)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 ``examples/im_mt_hill`` inverts synthetic data of the trapezoidal hill of
-``examples/fm_mt_hill`` (Nam et al., 2007) at 244 sites and six frequencies
-from 1 Hz to 300 Hz, in two stages. In the first, the true model is the
-100 Ω·m earth and hill, the data are computed on the inversion mesh, with
-standard errors of 5 %, and the inversion starts from a 1000 Ω·m core. The
-exact answer is 100 Ω·m. In the second, a 10 Ω·m block below the hill is
-recovered from data computed on a mesh that conforms to it, with standard
-errors of 2.5 %. Only the core volume of the inversion mesh is free.
-Air and the earth around it are fixed through the ``fixed`` column of the
-conductivity table. ``scripts/check_meshes.py`` measures the topographic
+``examples/fm_mt_hill`` (see :ref:`mt-examples`) at 244 sites and six
+frequencies from 1 Hz to 300 Hz, in two stages:
+
+- ``topo``: the true model is the 100 Ω·m earth and hill, the data are
+  computed on the inversion mesh with standard errors of 5 %, and the
+  inversion starts from a 1000 Ω·m core. The exact answer is 100 Ω·m.
+- ``block``: a 10 Ω·m block below the hill is recovered from data computed on
+  a mesh that conforms to it, with standard errors of 2.5 %, starting from
+  100 Ω·m.
+
+Only the core volume of the inversion mesh is free. Air and the earth around
+it are fixed through the ``fixed`` column of the conductivity table. ``scripts/check_meshes.py`` measures the topographic
 signal, the modeling error of the inversion mesh, the signal of the block and
 the discretization error at the sites from the symmetry of the hill. The
 case ``README.md`` lists the steps.

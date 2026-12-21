@@ -254,7 +254,7 @@ MT runs ``/mt``, and time-domain runs ``/sources`` and ``/tdcsem``.
        ``/sources/src{k}`` output group (im.csem: one entry per frequency and
        transmitter). The optional ``type`` Vec holds 0 (electric dipole),
        1 (magnetic dipole) or 2 (wire). Without it every record is an
-       electric dipole
+       electric dipole.
    * - ``/observed/<component>``
      - inverse
      - Observed data, one dataset per component. The ``@error_level``
@@ -345,8 +345,8 @@ them (see :doc:`python_api`). Both take ``group="secondary_fields"``.
 Time-domain CSEM responses (``fm.tdcsem``)
 ******************************************
 Fields at every computed time step. Each field is a PETSc Vec with block size
-``N_times``, stored as an ``[N_recv, N_times]`` dataset (with a trailing
-real/imaginary axis on complex builds. The imaginary part is zero).
+``N_times``, stored as an ``[N_recv, N_times]`` dataset, with a trailing
+real/imaginary axis on complex builds (the imaginary part is zero).
 
 Layout::
 

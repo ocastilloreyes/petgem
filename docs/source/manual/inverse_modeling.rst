@@ -6,9 +6,9 @@ CSEM inverse modeling
 frequencies: the field components :math:`E_x, E_y, E_z, H_x, H_y, H_z` and
 the ratios :math:`Z_{ij} = E_i/H_j`, alone or jointly. The unknown is the
 log-resistivity of every cell, except the cells of materials marked as
-fixed. Each iteration solves the forward and
-adjoint problems for every frequency, computes the gradient of the regularized
-misfit, and updates the model with L-BFGS (see :doc:`method`).
+fixed. Each iteration solves the forward and adjoint problems for every
+frequency, computes the gradient of the regularized misfit, and updates the
+model with L-BFGS (see :doc:`method`).
 
 Inputs
 ------
@@ -23,7 +23,7 @@ starting model:
    ``k``, in order of first appearance, matches row ``k`` of the observed
    data. A transmitter repeated at several frequencies keeps its records.
    The entries of one frequency share the operator and its preconditioner
-   setup; the run log reports the setups as ``Operator setups``.
+   setup. The run log reports the setups as ``Operator setups``.
 
 ``-observed_filename``
    One or more observed-data HDF5 files, each ``file`` or ``component:file``,
@@ -34,10 +34,10 @@ starting model:
    missing datum. Optional ``<component>_error`` arrays hold the standard
    error :math:`e` of each datum. The datum is weighted by
    :math:`1/\max(\epsilon\,|d^{\mathrm{obs}}|, e)`, with :math:`\epsilon` the
-   error level; a NaN error leaves :math:`\epsilon\,|d^{\mathrm{obs}}|`.
+   error level. A NaN error keeps :math:`\epsilon\,|d^{\mathrm{obs}}|`.
    Without :math:`e`, a datum near a null of its field component gets a
-   weight far above the rest; set :math:`e` to the noise floor or mark the
-   datum as missing.
+   weight far above the rest. Set :math:`e` to the noise floor there, or
+   mark the datum as missing.
 
 ``-error_level`` (optional)
    Relative noise level used to weight the misfit. It overrides the
@@ -50,8 +50,8 @@ starting model:
 
 Materials with a non-zero ``fixed`` column in ``sigmas.txt`` (for example,
 air) are held fixed: their cells are neither updated nor smoothed (see
-:doc:`method`). Their ids are stored in the bundle. The ``sigmas.txt`` values of all materials form the
-starting model.
+:doc:`method`). Their ids are stored in the bundle. The ``sigmas.txt`` values
+of all materials form the starting model.
 
 Kernel options
 --------------
@@ -228,20 +228,20 @@ Parameter file
 .. code-block::
 
    -input_filename <case_dir>/<input_filename>
-   -output_dir <case_dir>/
-   -output_filename responses_p<order>
-   -im_max_iter                150
-   -im_lbfgs_memory            2
-   -im_lambda                  0.1
-   -im_gtol                    1.0e-5
-   -im_rms_tol                 1.05
-   -im_snapshot_interval       1
    -dm_mat_type is
    -ksp_type fgmres
    -pc_type bddc
    -pc_bddc_use_deluxe_scaling 1
    -pc_bddc_coarse_pc_type lu
    -ksp_rtol 1.0e-10
+   -im_max_iter                150
+   -im_lbfgs_memory            2
+   -im_lambda                  0.1
+   -im_gtol                    1.0e-5
+   -im_rms_tol                 1.05
+   -im_snapshot_interval       1
+   -output_dir <case_dir>/
+   -output_filename responses_p<order>
 
 ``-im_error_level`` and ``-im_fixed_materials`` are left out because their
 values come from the bundle. To use MUMPS instead of BDDC, see
@@ -285,9 +285,9 @@ the adjoint solve. The model smoothing is not applied. A second table,
 central differences of the objective :math:`\Phi(x)` along the same
 direction, at :math:`x = \delta m/2`. It includes the model smoother and the
 regularization. In both tables the relative difference should fall as
-:math:`\varepsilon^2` until round-off. The tables are printed in the run log and written to
-``<output_dir>/<output_filename>.h5`` (see :doc:`formats`). Here, no inversion is
-run.
+:math:`\varepsilon^2` until round-off. The tables are printed in the run log
+and written to ``<output_dir>/<output_filename>.h5`` (see :doc:`formats`). No
+inversion is run.
 
 .. code-block:: bash
 
@@ -317,7 +317,7 @@ rank; above ``-im_jacobian_memory`` the run stops before the first solve.
 
    # Jacobian and sensitivity of an inversion result, with the check
    mpirun -n 4 build/im.csem -options_file params.txt -im_data_components Ex,Zxy \
-       -im_restart output/responses_p2.h5 -output_filename jacobian_p2 \
+       -im_restart outputs/responses_p2.h5 -output_filename jacobian_p2 \
        -im_jacobian -im_jacobian_check -im_gradient_check_eps 1e-1,1e-2,1e-3
 
 The products are ``/sensitivity`` and ``/predicted_<component>`` in
@@ -333,27 +333,26 @@ Linearized posterior
 problem linearized at that model, with the prior that the regularization
 defines (:math:`\lambda`, and :math:`\lambda_a` in VTI; see :doc:`method`).
 It is the uncertainty of the regularized inversion: a smaller
-:math:`\lambda` gives a wider prior and wider posterior. The standard
-deviation measures the spread about the model of the run, not the bias
-that the regularization puts into it: where the data resolve the model, the
-error against the true model can exceed it, so it reads as a relative map of
-where the model is constrained. The weights are
-taken as the inverse standard errors, so the model should fit the data at RMS
-about 1.
+:math:`\lambda` gives a wider prior and a wider posterior. The standard
+deviation is the spread about the model of the run. It does not include the
+bias of the regularization, so the error against the true model can exceed
+it, and the map shows where the model is constrained relative to the rest.
+The data weights are taken as inverse standard errors, so the model should
+fit the data at an RMS of about 1.
 
 The eigendecomposition uses products with the stored :math:`J` and no
 further solves. Its rank grows by blocks of 32 until the eigenvalues fall
-below ``-im_posterior_tol``; the run log prints the rank, the eigenvalue
-range, the number of eigenvalues above 1 (directions determined by the data)
+below ``-im_posterior_tol``. The run log prints the rank, the eigenvalue
+range, the number of eigenvalues above 1 (directions determined by the data),
 the rank limit and whether the tolerance or the limit stopped it. Rank 0
-holds the basis (real data rows x rank values) and, with
-``-im_posterior_check``, the dense matrix (real data rows squared); the
-memory estimate is that of rank 0 with its share of :math:`J`.
+holds the basis (real data rows × rank values) and, with
+``-im_posterior_check``, the dense matrix (real data rows squared). The
+memory estimate is that of rank 0, with its share of :math:`J`.
 
 .. code-block:: bash
 
    # Uncertainty and resolution of an inversion result
-   mpirun -n 4 build/im.csem -options_file params.txt -im_restart output/responses_p2.h5 \
+   mpirun -n 4 build/im.csem -options_file params.txt -im_restart outputs/responses_p2.h5 \
        -output_filename posterior_p2 -im_jacobian -im_posterior -im_posterior_modes 5 \
        -im_posterior_psf 0,0,-200,500,0,-400
 
@@ -365,8 +364,6 @@ ratio of the posterior to the prior standard deviation shows where the data
 constrain the model. A point-spread function is the response of the
 linearized estimate to a unit change of :math:`\log\rho` in the cell of the
 point; its spread shows the resolution length there.
-
-.. _csem-inverse-examples:
 
 Teams
 -----
@@ -420,6 +417,8 @@ run) run the bundles of a sweep concurrently.
 ``fm.tdcsem`` splits its transmitters between the teams (see
 :doc:`td_modeling`).
 
+.. _csem-inverse-examples:
+
 Examples
 --------
 ``examples/im_csem_block`` and ``examples/im_csem_checkerboard`` run the full
@@ -436,7 +435,7 @@ every file.
 
 Common setup
 ~~~~~~~~~~~~
-- A 100 Ω·m half-space under air (:math:`10^{-8}` S/m), with ``z = 0`` at the
+- A 100 Ω·m half-space under air (``1e8`` Ω·m), with ``z = 0`` at the
   surface and ``z`` negative downward.
 - One x-directed electric dipole at ``(0, -4000, 0)`` m, unit current and
   length.
@@ -458,7 +457,8 @@ topology. ``scripts/build_meshes.py -verify`` checks the shipped tags and
 
 Running
 ~~~~~~~
-From the repository root (shown for ``im_csem_block``, ``im_csem_checkerboard`` is the same):
+From the repository root, for ``im_csem_block`` (the same for
+``im_csem_checkerboard``):
 
 .. code-block:: bash
 
@@ -467,14 +467,14 @@ From the repository root (shown for ``im_csem_block``, ``im_csem_checkerboard`` 
 
    # Simulate the true model
    bash examples/im_csem_block/scripts/build_bundles.sh fm
-   (cd examples/im_csem_block && sbatch scripts/run_fm.slurm)
+   (cd examples/im_csem_block && sbatch --account=<account> --qos=<queue> scripts/run_fm.slurm)
 
    # Build the observed data
    bash examples/im_csem_block/scripts/make_observations.sh
 
    # Run the inversion
    bash examples/im_csem_block/scripts/build_bundles.sh im
-   (cd examples/im_csem_block && sbatch scripts/run_im.slurm)
+   (cd examples/im_csem_block && sbatch --account=<account> --qos=<queue> scripts/run_im.slurm)
 
    # Check the recovered model against reference/
    python3 examples/im_csem_block/scripts/analyze_inversion.py \
@@ -486,8 +486,9 @@ From the repository root (shown for ``im_csem_block``, ``im_csem_checkerboard`` 
 
 Each script stops if the products of the previous stage are missing. Without
 Slurm, run the kernel line of the ``.slurm`` script with ``mpirun -n <ranks>``
-in place of ``srun``. The jobs
-use BDDC. ``SOLVER=mumps`` selects ``configs/solver_mumps.txt``.
+in place of ``srun``. The jobs use BDDC (``configs/solver_bddc.txt``).
+``SOLVER=mumps`` in the environment of ``sbatch`` selects
+``configs/solver_mumps.txt``.
 
 ``analyze_inversion.py`` prints the metrics and reports **PASS** when they are
 within the tolerances of ``reference_metrics.json``. The reference runs used
@@ -539,8 +540,8 @@ airwave dominates the data and the depth resolution is limited.
    :align: center
    :width: 50%
 
-   Recovered resistivity at the last step (iteration 93), section ``y = 0``. Dashed
-   lines: true bodies.
+   Recovered resistivity at the last step (iteration 93), section ``y = 0``.
+   Dashed lines: true body.
 
 Checkerboard (``examples/im_csem_checkerboard``)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -583,5 +584,5 @@ recover more of their contrast than the resistors.
    :align: center
    :width: 50%
 
-   Recovered resistivity at the last step (iteration 79), section ``z = -200`` m. Dashed
-   lines: true bodies.
+   Recovered resistivity at the last step (iteration 79), section
+   ``z = -200`` m. Dashed lines: true bodies.

@@ -26,10 +26,10 @@ the preprocessing arguments. The solve writes ``outputs/responses_p1.h5``.
 :math:`|E_x|`, saves a figure in ``outputs/`` and exits with a non-zero status
 when the NRMSD is above ``-tolerance``.
 
-The kernel's ``-order`` would override the bundle, but ``postprocess.py``
-takes the order from the bundle to name its input and figure. To run order 2,
-rebuild the bundle and change the output name, which ``configs/params.txt``
-fixes to ``responses_p1``:
+To run order 2, rebuild the bundle at that order. ``configs/params.txt`` sets
+the output name to ``responses_p1``, and ``postprocess.py`` reads
+``responses_p<order>.h5`` with the order of the bundle, so the run sets the
+output name:
 
 .. code-block:: bash
 

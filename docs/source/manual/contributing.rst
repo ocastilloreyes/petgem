@@ -6,14 +6,14 @@ Conventions for working on **PETGEM**'s code and documentation.
 
 Building
 --------
-``make`` builds the five binaries. See :doc:`install` for the build options
+``make`` builds the five kernels and the dispatcher. See :doc:`install` for the build options
 (``USE_EXTRAE``, ``USE_INTEL``, ``V=1``, ``NO_COLOR``). Objects are rebuilt when
 a header they include changes. Run ``make help`` for the target list.
 
 Source layout
 -------------
-``include/`` holds the public headers (the C API reference is generated from
-them. ``*_internal.h`` headers are private to ``src/``), and ``src/`` the
+``include/`` holds the public headers, from which the C API reference is
+generated (``*_internal.h`` headers are private to ``src/``), and ``src/`` the
 translation units. The modules form layers. A module only depends on its own
 layer or on lower ones:
 
@@ -75,9 +75,9 @@ the physics only through the callbacks of ``InversionProblem``
 checks these rules on every ``#include``, and fails when a new module has not
 been placed in a layer.
 
-``utils/`` is the Python pre/post-processing package (installable as
+``utils/`` is the Python pre/post-processing package, installable as
 ``petgem``. ``utils/preprocess.py``, ``utils/make_observed.py`` and
-``utils/convert_observed.py`` always use the code next to them).
+``utils/convert_observed.py`` always use the code next to them.
 
 Shared parameters and output
 ****************************
@@ -86,12 +86,12 @@ Generic input and output lives in ``io.c``. The physics-specific part lives in
 
 - ``PetgemParams`` holds the parameters common to all kernels (input bundle,
   output directory and stem, polynomial order). It is parsed by
-  ``readPetgemParams()``. ``fm.csem`` and ``fm.mt`` use it directly (``fm.mt``
-  adds ``MtParams``, set from the bundle by ``loadMtSettings()``.
-  ``fm.tdcsem`` adds the ``-tdcsem_*`` options). ``im.csem`` and ``im.mt`` embed one as
-  ``ImParams.common`` and extend it with the inversion-only controls, which
-  ``readImParams()`` parses (``im.mt`` adds ``ImMtParams``, parsed by
-  ``readImMtParams()``).
+  ``readPetgemParams()``. ``fm.csem``, ``fm.mt`` and ``fm.tdcsem`` use it
+  directly. ``fm.mt`` adds ``MtParams``, set from the bundle by
+  ``loadMtSettings()``, and ``fm.tdcsem`` adds the ``-tdcsem_*`` options.
+  ``im.csem`` and ``im.mt`` embed one as ``ImParams.common`` and extend it
+  with the inversion-only controls, which ``readImParams()`` parses
+  (``im.mt`` adds ``ImMtParams``, parsed by ``readImMtParams()``).
 - Every inversion option is ``-im_*``.
 - Every kernel composes output paths with ``buildOutputPath()`` and writes the
   same root provenance block with ``writeRunProvenance()`` (see :doc:`formats`).
@@ -129,7 +129,7 @@ Documentation
 -------------
 The documentation lives under ``docs/source`` and is built with Sphinx. The C
 API reference is generated from the headers in ``include/`` with Doxygen and
-Breathe. The Python API with autodoc.
+Breathe, and the Python API with autodoc.
 
 .. code-block:: bash
 
@@ -166,8 +166,9 @@ Work is pushed to ``develop``. A release is a pull request from ``develop`` to
 
 #. Raise the version in ``include/version.h``.
 #. Open the pull request. The CI runs every job, checks that the version is
-   greater than every tag, builds with Extrae, runs the Extrae smoke
-   (``tests/extrae/smoke.sh``) and installs the Python package.
+   greater than every tag, builds with Extrae, runs the Extrae smoke test
+   (``tests/extrae/smoke.sh``), installs the Python package and builds a
+   bundle in the Apptainer image (see :doc:`testing`).
 #. Merge when ``ci-ok`` passes. ``release.yml`` creates the tag and the GitHub
    release of that version.
 

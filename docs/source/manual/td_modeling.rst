@@ -6,9 +6,10 @@ Time-domain CSEM modeling
 the electric field :math:`E(t)` and :math:`\partial B/\partial t` at the
 receivers, for one or more transmitters (electric dipoles, magnetic dipoles
 and wires) driven by a common source waveform. It uses the same
-discretization, boundary condition and sources as ``fm.csem``. The field is advanced in time with the second-order backward
-differentiation scheme (BDF2) or backward Euler, and the time step is
-increased by step doubling (see :doc:`method`).
+discretization, boundary condition and sources as ``fm.csem``. The field is
+advanced in time with the second-order backward differentiation formula
+(BDF2) or backward Euler, and the time step is increased by step doubling
+(see :doc:`method`).
 
 .. rubric:: Scope
 
@@ -88,11 +89,13 @@ Kernel options
   ``PETGEM_TEAMS``, see :doc:`inverse_modeling`). Each team loads the mesh,
   factorizes its own operators and steps a contiguous block of the
   transmitters. The doubling trial uses the norm over all transmitters, so
-  every team keeps the same time steps; team 0 gathers the time series and
-  writes the output. Each team repeats the factorizations on fewer ranks:
-  teams pay off when the solves of many transmitters dominate. G must not
-  exceed the number of transmitters; ``auto`` takes the largest divisor of
-  the ranks that does not (with ``-petgem_team_min_ranks``). Default: 1.
+  every team keeps the same time steps. Team 0 gathers the time series and
+  writes the output. Each team repeats the factorizations on fewer ranks, so
+  teams shorten the run when the solves of many transmitters take most of
+  the time. G must not exceed the number of transmitters. ``auto`` takes the
+  largest divisor of the number of ranks that does not exceed the number of
+  transmitters and leaves at least ``-petgem_team_min_ranks`` ranks per team.
+  Default: 1.
 
 The time step is not doubled before the last waveform sample. The operator of
 each time step size is set up once (one factorization with a direct solver)
@@ -108,15 +111,14 @@ Cholesky, distributed dense right-hand sides) with the final time:
 .. code-block::
 
    -input_filename <case_dir>/<input_filename>
-   -output_dir <case_dir>/
-   -output_filename responses_p<order>
-
    -dm_mat_type aij
    -ksp_type preonly
    -pc_type cholesky
    -pc_factor_mat_solver_type mumps
    -mat_mumps_icntl_20 10
    -tdcsem_t_end <t_end>
+   -output_dir <case_dir>/
+   -output_filename responses_p<order>
 
 
 Running
@@ -174,13 +176,13 @@ Examples
 --------
 Half-space (``examples/fm_tdcsem_halfspace``)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-The half-space model of `Cai et al. (2017)`_, Section 5.1: a 500 Ω·m earth under
-air (``1e8`` Ω·m), excited by an x-directed electric dipole at
+The half-space model of `Cai et al. (2017)`_, Section 5.1: a 500 Ω·m earth
+under air (``1e8`` Ω·m), excited by an x-directed electric dipole at
 ``(-1000, 0, 0)`` m with the unit-area Gaussian pulse of their Fig. 3
 (center ``0.5`` µs, standard deviation ``0.1`` µs, samples every ``5e-8`` s).
 The receivers are inline on the surface at offsets 1000 and 2000 m. The
-response is computed from 0 to 1 s with BDF2, an initial time step of ``5e-8`` s and a doubling
-trial every 50 steps.
+response is computed from 0 to 1 s with BDF2, an initial time step of
+``5e-8`` s and a doubling trial every 50 steps.
 The domain is the 50 × 50 × 50 km cube of `Cai et al. (2017)`_ with
 :math:`n \times E = 0` on its boundary.
 
@@ -209,7 +211,7 @@ From the repository root:
        -input_filename outputs/input_p2.h5 -output_dir outputs/ \
        -output_filename responses_p2)
    # Or run it on a cluster
-   (cd examples/fm_tdcsem_halfspace && sbatch scripts/run_fm.slurm)
+   (cd examples/fm_tdcsem_halfspace && sbatch --account=<account> --qos=<queue> scripts/run_fm.slurm)
 
    # Post-process the results
    python3 examples/fm_tdcsem_halfspace/scripts/postprocess.py -order 2
@@ -224,8 +226,8 @@ prints the median relative misfit per receiver and per decade, writes
 Results
 ^^^^^^^
 On MareNostrum 5 (MN5), with 56 MPI tasks and MUMPS Cholesky, the order 2 run
-(552 080 dofs) takes 961 time steps, 19 operator setups and 5 min. Relative misfit of :math:`E_x` against Eq. (A.8),
-median / max (%):
+(552 080 dofs) takes 961 time steps, 19 operator setups and 5 min. Relative
+misfit of :math:`E_x` against Eq. (A.8), median / max (%):
 
 .. list-table::
    :header-rows: 1
@@ -254,9 +256,9 @@ departure for this domain with the Dirichlet boundary condition.
    :width: 100%
 
    Inline :math:`|E_x|` at ``z = 0`` and offsets of 1000 and 2000 m, computed
-   by ``fm.tdcsem`` at order 2 and by Eq. (A.8) of `Cai et al. (2017)`_. Before :math:`t_{\mathrm{peak}}` the response follows
-   the Gaussian pulse, which the impulse response of Eq. (A.8) does not
-   include.
+   by ``fm.tdcsem`` at order 2 and by Eq. (A.8) of `Cai et al. (2017)`_.
+   Before :math:`t_{\mathrm{peak}}` the response follows the Gaussian pulse,
+   which the impulse response of Eq. (A.8) does not include.
 
 .. _Cai et al. (2017): https://doi.org/10.1016/j.jappgeo.2017.08.005
 .. _empymod: https://doi.org/10.1190/geo2016-0626.1
