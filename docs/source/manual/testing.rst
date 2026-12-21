@@ -72,6 +72,13 @@ Test levels
      - Response readers, total and secondary fields
      - -
      - ``tests/unit/test_responses_io.py``
+   * - Pre
+     - VTK view (``-output_vtk``) and conductivity summary of
+       ``utils/preprocess.py``
+     - -
+     - ``tests/unit/test_preprocess_vtk.py``: legacy ``.vtk`` data types
+       accepted by the VTK reader, ``.vtk``/``.vtu`` read back, list or range
+       of the conductivity values
    * - MT
      - Half-space response
      - 2
@@ -256,11 +263,16 @@ The goldens are regenerated only after an intended change of the results:
 
 Continuous integration
 ----------------------
-``.github/workflows/ci.yml`` checks the format, builds the binaries and the MMS
+``.github/workflows/ci.yml`` checks the format of the C sources and the syntax of
+the Python and shell scripts, builds the binaries and the MMS
 program in the CI image with ``-Werror``, and runs one job per suite: ``unit`` (harnesses), ``e2e`` (levels 4-5),
 ``mms`` (level 6), ``mt``, ``im``, ``im_mt``, ``tdcsem`` and ``secondary``. On a push to ``develop``, the
 jobs run only when the code or the docs change. Pull requests to ``master`` run
-everything. The ``ci-ok`` job fails unless every selected job succeeded.
+everything, plus ``release-check`` (version, Extrae build and smoke, Python
+package) and ``container`` (the CI image converted to Apptainer builds the
+``fm_csem_unit_cube`` bundle through ``scripts/mn5/sif_exec.sh``). Manual runs
+select the same jobs. The ``ci-ok`` job fails unless every selected job
+succeeded.
 
 Each test job runs ``scripts/ci/run_suite.sh``, which reproduces it locally in
 the CI image:
