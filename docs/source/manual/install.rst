@@ -115,8 +115,47 @@ Set as ``make <target> OPTION=1``:
    * - ``NO_COLOR=1``
      - Disable colored build output
 
-MareNostrum 5
--------------
+MareNostrum 5 (MN5)
+-------------------
+MareNostrum 5 (MN5) is the supercomputer of the Barcelona Supercomputing
+Center (BSC). ``scripts/mn5`` holds the scripts that build PETSc and PETGEM on
+it and run the kernels with Slurm. They load Environment Modules (``oneapi``,
+``hdf5``, ``cmake``) and use Intel MPI. Module lists, compilers and paths are
+environment variables of the scripts, so other Slurm systems can reuse them.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 70
+
+   * - Script
+     - Purpose
+   * - ``compile_petsc.sh``
+     - Builds and installs one PETSc version (complex scalars, 64-bit indices,
+       MUMPS, MKL) and writes its ``petgem_env.sh`` (modules and
+       ``PETSC_DIR``). The ``petsc4py`` step adds petsc4py to the install.
+   * - ``build_petgem.sh``
+     - Builds one copy of PETGEM in its ``build/`` against one PETSc install
+   * - ``set_env.sh``
+     - Loads the PETSc environment of a copy. The job scripts source it.
+   * - ``run_fm_sweep.slurm``
+     - Frequency sweep of ``fm.csem`` or ``fm.mt`` in one allocation
+   * - ``run_extrae.slurm``
+     - Extrae trace of a kernel run
+   * - ``sif_exec.sh``, ``run_sif.slurm``
+     - Commands inside the Singularity image (see below)
+
+The job scripts of ``scripts/mn5`` and ``examples/`` hold the placeholders
+``<ACCOUNT>`` and ``<QUEUE>``. The account and the QoS are given to ``sbatch``:
+
+.. code-block:: bash
+
+   sbatch --account=<account> --qos=<queue> scripts/run_fm.slurm
+
+   # Or once per session
+   export SBATCH_ACCOUNT=<account> SBATCH_QOS=<queue>
+
+Builds
+******
 Each PETGEM version is a separate copy of the repository named
 ``petgem_v<version>`` (the version of ``include/version.h``), built in its own
 ``build/`` against one PETSc install of ``scripts/mn5/compile_petsc.sh``:
@@ -148,10 +187,11 @@ the examples run the binaries of ``build/`` and source ``set_env.sh`` of the
 copy they are submitted from.
 
 Singularity/Apptainer
----------------------
+*********************
 Preprocessing needs Gmsh, petsc4py, meshio and h5py. On MN5 they come from the
-CI image converted to Singularity. MN5 has no internet, so the image is built
-elsewhere and copied:
+image of the CI (see Docker above) converted to Singularity. The login nodes of
+MN5 have no internet access, so the image is built on another machine and
+copied:
 
 .. code-block:: bash
 
