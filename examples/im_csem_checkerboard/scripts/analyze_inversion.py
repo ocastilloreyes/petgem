@@ -16,8 +16,9 @@ Reported once for the model:
 
     - initial / final data misfit (RMS), step counts and termination reason
     - background resistivity (median over the earth)
-    - wrong-sign cells: cells inside a true box on the other side of the
-      background (above it in a conductor, below it in a resistor)
+    - wrong-sign cells: cells inside a true box past the detection threshold
+      of the other polarity (below the conductor threshold in a resistor,
+      above the resistor threshold in a conductor)
     - PASS / FAIL against the documented tolerances
 
 The bodies, their search regions, the detection thresholds and the acceptance
@@ -80,7 +81,7 @@ def _inside(cx, cy, cz, box):
             (cz >= box["z"][0]) & (cz <= box["z"][1]))
 
 
-def _body_metrics(body, cx, cy, cz, rho, vol, earth, background, thr_cond, thr_res):
+def _body_metrics(body, cx, cy, cz, rho, vol, earth, thr_cond, thr_res):
     """Diagnostics for one body: peak, centroid, offsets, volume, polarity.
 
     The anomaly cells are those in the body's search region that cross the
@@ -95,9 +96,9 @@ def _body_metrics(body, cx, cy, cz, rho, vol, earth, background, thr_cond, thr_r
            "true_rho": float(body["resistivity_ohm_m"]),
            "true_centroid": np.array([np.mean(body["box_m"][axis])
                                       for axis in ("x", "y", "z")])}
-    # Cells of the true box on the other side of the background
+    # Cells of the true box past the detection threshold of the other polarity
     inside = earth & truth
-    wrong = (rho[inside] < background) if resistor else (rho[inside] > background)
+    wrong = (rho[inside] < thr_cond) if resistor else (rho[inside] > thr_res)
     out["cells"] = int(inside.sum())
     out["wrong_sign"] = int(wrong.sum())
     if not search.any():
@@ -157,8 +158,7 @@ def main():
     # NEGATIVE z (the convention both examples use), so the earth is z < 0.
     earth = cz < -1.0
     bg_med = float(np.median(rho[earth]))
-    res = [_body_metrics(body, cx, cy, cz, rho, vol, earth, tm["background_ohm_m"],
-                         thr_cond, thr_res)
+    res = [_body_metrics(body, cx, cy, cz, rho, vol, earth, thr_cond, thr_res)
            for body in bodies]
     wrong_sign = sum(result["wrong_sign"] for result in res)
     body_cells = sum(result["cells"] for result in res)
