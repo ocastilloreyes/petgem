@@ -496,7 +496,9 @@ in place of ``srun``. The jobs use BDDC (``configs/solver_bddc.txt``).
 ``analyze_inversion.py`` prints the metrics and reports **PASS** when they are
 within the tolerances of ``reference_metrics.json``. The reference runs used
 112 MPI tasks. The L-BFGS path follows the iterative solves, which depend on
-the domain decomposition, so compare runs at that rank count.
+the domain decomposition, so compare runs at that rank count. Two runs of the
+same job follow the same RMS for the first tens of steps and can end a few
+steps apart.
 
 ``reference/`` also holds the L-BFGS log (``lbfgs_log.txt``, one row per
 accepted step) and the RMS history (``rms_history.txt``, one row per
@@ -517,19 +519,20 @@ surface. Receivers cover ``x, y`` in ``[-200, 200]`` m at 20 m spacing.
    * - RMS of the true model
      - 0.994
    * - Initial / final RMS
-     - 11.058 / 1.0496
+     - 11.058 / 1.0488
    * - Termination
-     - ``CONVERGED_RMSTOL`` after 93 steps (103 evaluations)
+     - ``CONVERGED_RMSTOL`` after 30 steps (33 evaluations)
    * - Minimum recovered resistivity
-     - 9.74 Ω·m (true 10 Ω·m)
+     - 4.47 Ω·m (true 10 Ω·m)
    * - Lateral / vertical offset of the conductor
-     - 3.1 m / +34.2 m (shallower)
+     - 4.1 m / +9.5 m (shallower)
    * - Conductor volume (ρ < 30 Ω·m)
-     - 4.13 × 10⁶ m³ (true 8.0 × 10⁶)
+     - 5.44 × 10⁶ m³ (true 8.0 × 10⁶)
 
-The conductor is found at the right place and resistivity, but shallow and
-smaller than the truth. Source and receivers lie on the surface, so the
-airwave dominates the data and the depth resolution is limited.
+The conductor is found at the right place, slightly shallow and with 68 % of
+the true volume. The minimum is a single cell below the true 10 Ω·m. Source
+and receivers lie on the surface, so the airwave dominates the data and the
+depth resolution is limited.
 
 .. figure:: /_static/images/im_block_rms.png
    :alt: RMS misfit of every objective-gradient evaluation
@@ -543,7 +546,7 @@ airwave dominates the data and the depth resolution is limited.
    :align: center
    :width: 50%
 
-   Recovered resistivity at the last step (iteration 93), section ``y = 0``.
+   Recovered resistivity at the last step (iteration 30), section ``y = 0``.
    Dashed lines: true body.
 
 Checkerboard (``examples/im_csem_checkerboard``)
@@ -562,13 +565,13 @@ Four 200 m cubes at 100 to 300 m depth with 100 m gaps: two conductors
    * - RMS of the true model
      - 0.9864
    * - Initial / final RMS
-     - 6.1086 / 1.0483
+     - 6.1086 / 1.0500
    * - Termination
-     - ``CONVERGED_RMSTOL`` after 79 steps (84 evaluations)
+     - ``CONVERGED_RMSTOL`` after 26 steps (27 evaluations)
    * - Conductors C1 / C2, mean resistivity
-     - 31.6 / 28.9 Ω·m (true 10)
+     - 21.5 / 20.3 Ω·m (true 10)
    * - Resistors R1 / R2, mean resistivity
-     - 167.2 / 163.8 Ω·m (true 1000)
+     - 196.8 / 197.5 Ω·m (true 1000)
    * - Wrong-sign cells inside the true bodies
      - 0 of 6330
 
@@ -587,5 +590,5 @@ recover more of their contrast than the resistors.
    :align: center
    :width: 50%
 
-   Recovered resistivity at the last step (iteration 79), section
+   Recovered resistivity at the last step (iteration 26), section
    ``z = -200`` m. Dashed lines: true bodies.

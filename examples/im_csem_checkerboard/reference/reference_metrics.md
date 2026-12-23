@@ -11,9 +11,10 @@ therefore means the recovered body sits shallower than the truth.
 
 Produced on the current `geometry/mesh.geo` (57276 cells, 355502 DOFs at order
 2) with the PCBDDC iterative solver (`configs/solver_bddc.txt`) on **112 MPI
-tasks** (one node), in 00:39:45.
+tasks** (one node), in 00:12:33.
 
-The L-BFGS path depends on the number of MPI tasks.
+The L-BFGS path depends on the number of MPI tasks. Two runs of the same job
+follow the same RMS for the first tens of steps and can end a few steps apart.
 
 ## True model
 
@@ -84,21 +85,23 @@ Table 2 of the paper, as set in `configs/params_im.txt`:
 | regularization factor λ | 0.1 |
 | target RMS threshold | 1.05 |
 | maximum iterations | 150 (Table 2 says 120) |
+| L-BFGS memory | 5 |
+| initial inverse Hessian | Gauss-Newton diagonal from 8 probes, power 0.5 |
+| KSP relative tolerance | 1e-8 |
 
 ## Convergence
 
 | quantity | value |
 |---|---|
 | initial RMS | 6.1086 |
-| final RMS | 1.0483 |
-| iterations | 79 accepted L-BFGS steps (84 objective-gradient evaluations) |
+| final RMS | 1.0500 |
+| iterations | 26 accepted L-BFGS steps (27 objective-gradient evaluations) |
 | termination | `CONVERGED_RMSTOL` (reached the RMS = 1.05 target) |
-| wall time | 00:39:45 on 112 MPI tasks (30.2 s per step) |
+| wall time | 00:12:33 on 112 MPI tasks (29.0 s per step) |
 
 Each evaluation issues `2 x n_freq` = 14 linear solves (forward and adjoint
-share the KSP), so the run performed 1176 solves at 2.03 s each.
-
-Two runs from the same bundle on 112 tasks can differ by one step.
+share the KSP) and the estimate of the initial inverse Hessian 63 more, so the
+run performed 441 solves at 1.68 s each.
 
 `num_iterations` counts the accepted L-BFGS steps and
 `num_objgrad_evaluations` the evaluations (length of `/rms_history`), rejected
@@ -110,10 +113,10 @@ Background: 100.0 Ω·m (held fixed).
 
 | body | true ρ | peak ρ | mean ρ | contrast | centroid | lat. offset | vert. offset | volume | in box |
 |---|---|---|---|---|---|---|---|---|---|
-| C1 | 10 Ω·m | 7.10 | 31.6 | 50 % | (137, −163, −151) | 18.9 m | +49.2 m | 3.32 × 10⁶ m³ | 87 % |
-| C2 | 10 Ω·m | 6.58 | 28.9 | 54 % | (−151, 177, −162) | 27.1 m | +38.2 m | 4.26 × 10⁶ m³ | 83 % |
-| R1 | 1000 Ω·m | 300.8 | 167.2 | 22 % | (164, 181, −153) | 33.4 m | +47.4 m | 5.41 × 10⁵ m³ | 98 % |
-| R2 | 1000 Ω·m | 338.2 | 163.8 | 21 % | (−136, −157, −139) | 15.6 m | +61.4 m | 7.09 × 10⁵ m³ | 100 % |
+| C1 | 10 Ω·m | 3.66 | 21.5 | 67 % | (137, −158, −181) | 15.2 m | +19.4 m | 5.13 × 10⁶ m³ | 90 % |
+| C2 | 10 Ω·m | 2.77 | 20.3 | 69 % | (−147, 153, −183) | 4.7 m | +17.2 m | 5.76 × 10⁶ m³ | 85 % |
+| R1 | 1000 Ω·m | 362.6 | 196.8 | 29 % | (137, 183, −191) | 35.7 m | +9.1 m | 1.81 × 10⁶ m³ | 94 % |
+| R2 | 1000 Ω·m | 338.6 | 197.5 | 30 % | (−125, −177, −184) | 37.0 m | +15.7 m | 1.79 × 10⁶ m³ | 95 % |
 
 **"Peak"** is the extremum of cell
 resistivity inside the body's quadrant - the minimum for a conductor, the
@@ -128,23 +131,24 @@ volume falling inside the true cube.
 
 ### Wrong-sign cells
 
-None of the 6330 cells inside the four true boxes has the wrong sign. Outside
-the boxes, 88 conductive cells and 1 resistive cell are anomalous, 104-148 m
-from their body center.
+None of the 6330 cells inside the four true boxes crosses the detection
+threshold of the other polarity. Outside the boxes, 178 conductive cells and
+19 resistive cells are anomalous, 100-145 m from the nearest body center of
+their polarity.
 
 ### Amplitude
 
-The conductors recover 50-54 % of their true log-contrast, the resistors 21-22 %.
+The conductors recover 67-69 % of their true log-contrast, the resistors 29-30 %.
 
 Volume-weighted geometric mean ρ in each body column (|x−x_c| ≤ 100,
 |y−y_c| ≤ 100):
 
 | band | C1 | C2 | R1 | R2 |
 |---|---|---|---|---|
-| z ∈ [−100, 0] | 77.8 | 82.5 | 111.1 | 114.9 |
-| **z ∈ [−200, −100]** | **22.2** | **20.1** | **199.9** | **198.5** |
-| z ∈ [−300, −200] | 45.5 | 43.3 | 139.8 | 134.0 |
-| z ∈ [−400, −300] | 57.0 | 54.9 | 115.9 | 113.2 |
+| z ∈ [−100, 0] | 83.9 | 84.9 | 107.4 | 109.7 |
+| **z ∈ [−200, −100]** | **16.8** | **16.0** | **199.1** | **209.0** |
+| z ∈ [−300, −200] | 27.7 | 26.4 | 194.6 | 186.1 |
+| z ∈ [−400, −300] | 51.4 | 52.9 | 143.3 | 133.8 |
 
 ## Convergence record
 
@@ -153,8 +157,8 @@ be compared step by step and not only on its final metrics:
 
 | file | content |
 |---|---|
-| `lbfgs_log.txt` | one row per accepted step with evaluations, RMS, regularization term, \|g\|, \|g\|/\|x\|, step length, KSP iterations and wall time, plus the exit reason. 80 rows, iteration 0 (the starting model) to 79. |
-| `rms_history.txt` | the 84 entries of `/rms_history`, one per objective-gradient evaluation, including the 4 rejected line-search trials. Not monotone, while the accepted steps are. |
+| `lbfgs_log.txt` | one row per accepted step with evaluations, RMS, regularization term, \|g\|, \|g\|/\|x\|, step length, KSP iterations and wall time, plus the stopping test. 27 rows, iteration 0 (the starting model) to 26. |
+| `rms_history.txt` | the 27 entries of `/rms_history`, one per objective-gradient evaluation. No line-search trial was rejected in this run, so they match the RMS of the accepted steps. |
 
 ## Regenerating this file
 

@@ -8,11 +8,13 @@ Coordinates use **z negative downward** (depth is a negative z), the same
 convention as `examples/fm_csem_marine`. A *positive* vertical offset therefore means the
 recovered body sits shallower than the truth.
 
-Produced on the current `geometry/mesh.geo` (58022 cells, 374144 DOFs at order
-2) with the PCBDDC iterative solver (`configs/solver_bddc.txt`) on **112 MPI
-tasks** (one node), in 01:07:06.
+Produced on the current `geometry/mesh.geo` (58022 cells, 360234 DOFs at order
+2) with `configs/params_im.txt` (L-BFGS memory 5, initial inverse Hessian from
+8 probes, `-ksp_rtol 1e-8`) and the PCBDDC iterative solver
+(`configs/solver_bddc.txt`) on **112 MPI tasks** (one node), in 00:20:16.
 
-The L-BFGS path depends on the number of MPI tasks.
+The L-BFGS path depends on the number of MPI tasks. Two runs of the same job
+follow the same RMS for the first tens of steps and can end a few steps apart.
 
 ## True model
 
@@ -40,14 +42,15 @@ The RMS of the true model is computed by
 | quantity | value |
 |---|---|
 | initial RMS | 11.058 |
-| final RMS | 1.0496 |
-| iterations | 93 accepted L-BFGS steps (103 objective-gradient evaluations) |
+| final RMS | 1.0488 |
+| iterations | 30 accepted L-BFGS steps (33 objective-gradient evaluations) |
 | termination | `CONVERGED_RMSTOL` (reached the RMS = 1.05 target) |
 
-The 103 evaluations are the initial one at the starting model plus 102
-line-search trials, of which 93 were accepted and 9 rejected: 1.108 evaluations
+The 33 evaluations are the initial one at the starting model plus 32
+line-search trials, of which 30 were accepted and 2 rejected: 1.1 evaluations
 per accepted step. Each evaluation issues `2 x n_freq` = 14 linear solves
-(forward and adjoint share the KSP), so the run performed 1442 solves.
+(forward and adjoint share the KSP) and the estimate of the initial inverse
+Hessian 63 more, so the run performed 525 solves.
 
 `/rms_history` in `responses_im_p2.h5` has one entry per objective-gradient
 evaluation (`num_objgrad_evaluations`), including the rejected line-search
@@ -58,15 +61,15 @@ trials; `num_iterations` counts the accepted steps.
 | quantity | value | true |
 |---|---|---|
 | background resistivity | 100 Ω·m | 100 |
-| peak (minimum) resistivity | 9.74 Ω·m | 10 |
-| conductor centroid | (1.1, -2.8, -165.8) m | (0, 0, -200) |
-| lateral offset | 3.1 m | 0 |
-| vertical offset | +34.2 m (shallower than true) | 0 |
-| conductor volume (ρ < 30 Ω·m) | 4.13 × 10⁶ m³ | 8.0 × 10⁶ |
-| fraction inside the true box | 72 % | - |
+| peak (minimum) resistivity | 4.47 Ω·m | 10 |
+| conductor centroid | (2.4, -3.2, -190.5) m | (0, 0, -200) |
+| lateral offset | 4.1 m | 0 |
+| vertical offset | +9.5 m (shallower than true) | 0 |
+| conductor volume (ρ < 30 Ω·m) | 5.44 × 10⁶ m³ | 8.0 × 10⁶ |
+| fraction inside the true box | 85 % | - |
 
-The peak is the minimum cell resistivity in the earth. The centroid is weighted
-by cell volume / cell resistivity over the cells with ρ < 30 Ω·m, and both
-offsets follow from it. The volume is the sum of those cells, 52 % of the true
-volume. "Fraction inside the true box" is the share of the recovered volume
+The peak is the minimum cell resistivity in the earth, a single-cell value
+below the true 10 Ω·m. The centroid is weighted by cell volume / cell
+resistivity over the cells with ρ < 30 Ω·m, and both offsets follow from it.
+The volume is the sum of those cells, 68 % of the true volume. "Fraction inside the true box" is the share of the recovered volume
 within the true cube.

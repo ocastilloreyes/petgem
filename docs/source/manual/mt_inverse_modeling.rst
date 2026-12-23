@@ -204,8 +204,8 @@ case ``README.md`` lists the steps.
    :width: 100%
 
    Stage ``topo``: true (left) and recovered (right) resistivity at the last
-   step (iteration 70), section ``y = 0`` (top) and slice ``z = -250`` m
-   (bottom). RMS 16.32 at the 1000 Ω·m start, 0.999 at the end.
+   step (iteration 66), section ``y = 0`` (top) and slice ``z = -250`` m
+   (bottom). RMS 16.32 at the 1000 Ω·m start, 0.9997 at the end.
 
 .. figure:: /_static/images/im_mt_hill_block.png
    :alt: True and recovered resistivity of the block stage

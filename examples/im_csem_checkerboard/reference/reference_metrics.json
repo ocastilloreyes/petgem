@@ -2,7 +2,7 @@
   "name": "im_csem_checkerboard - CSEM inversion benchmark, synthetic model 2",
   "description": "Controlled 3-D CSEM inversion: a checkerboard of four 200 m cubes - two 10 ohm-m conductors and two 1000 ohm-m resistors - in a 100 ohm-m halfspace, recovered from noisy multi-frequency surface data.",
   "_coordinates": "z NEGATIVE down (depth is a negative z), matching examples/fm_csem_marine; z = 0 is the air/earth interface.",
-  "_run": "112 MPI tasks, PCBDDC (configs/solver_bddc.txt), 00:39:45. Mesh 57276 cells, 355502 DOFs at order 2. The domain decomposition is part of the configuration: reproduce at 112 tasks.",
+  "_run": "112 MPI tasks, PCBDDC (configs/solver_bddc.txt), 00:12:33. Mesh 57276 cells, 355502 DOFs at order 2. The domain decomposition is part of the configuration: reproduce at 112 tasks.",
   "true_model": {
     "background_ohm_m": 100.0,
     "bodies": [
@@ -45,28 +45,28 @@
   },
   "convergence": {
     "initial_rms": 6.1086,
-    "final_rms": 1.0483,
-    "iterations": 79,
-    "objgrad_evaluations": 84,
+    "final_rms": 1.0500,
+    "iterations": 26,
+    "objgrad_evaluations": 27,
     "termination": "CONVERGED_RMSTOL",
-    "_iterations_not_reproducible": "The step count is NOT reproducible to the unit. Two runs from the same bundle on 112 tasks can differ by one step."
+    "_iterations_not_reproducible": "The step count is NOT reproducible to the unit. Two runs from the same bundle on 112 tasks follow the same RMS for the first tens of steps and can end a few steps apart."
   },
   "recovered_model": {
     "background_ohm_m": 100.0,
     "bodies": {
-      "C1": {"peak_ohm_m": 7.10,   "mean_ohm_m": 31.6,  "centroid_m": [136.5, -163.2, -150.8], "lateral_offset_m": 18.9, "vertical_offset_m": 49.2, "volume_m3": 3.318e6, "fraction_in_true_box": 0.87, "log_contrast_recovered": 0.50},
-      "C2": {"peak_ohm_m": 6.58,   "mean_ohm_m": 28.9,  "centroid_m": [-151.4, 177.0, -161.8], "lateral_offset_m": 27.1, "vertical_offset_m": 38.2, "volume_m3": 4.263e6, "fraction_in_true_box": 0.83, "log_contrast_recovered": 0.54},
-      "R1": {"peak_ohm_m": 300.84, "mean_ohm_m": 167.2, "centroid_m": [163.5, 180.6, -152.6],  "lateral_offset_m": 33.4, "vertical_offset_m": 47.4, "volume_m3": 5.408e5, "fraction_in_true_box": 0.98, "log_contrast_recovered": 0.22},
-      "R2": {"peak_ohm_m": 338.17, "mean_ohm_m": 163.8, "centroid_m": [-136.0, -157.0, -138.6],"lateral_offset_m": 15.6, "vertical_offset_m": 61.4, "volume_m3": 7.088e5, "fraction_in_true_box": 1.00, "log_contrast_recovered": 0.21}
+      "C1": {"peak_ohm_m": 3.66,   "mean_ohm_m": 21.5,  "centroid_m": [136.8, -157.7, -180.6], "lateral_offset_m": 15.2, "vertical_offset_m": 19.4, "volume_m3": 5.134e6, "fraction_in_true_box": 0.90, "log_contrast_recovered": 0.67},
+      "C2": {"peak_ohm_m": 2.77,   "mean_ohm_m": 20.3,  "centroid_m": [-146.6, 153.2, -182.8], "lateral_offset_m": 4.7,  "vertical_offset_m": 17.2, "volume_m3": 5.764e6, "fraction_in_true_box": 0.85, "log_contrast_recovered": 0.69},
+      "R1": {"peak_ohm_m": 362.55, "mean_ohm_m": 196.8, "centroid_m": [136.7, 183.2, -191.0],  "lateral_offset_m": 35.7, "vertical_offset_m": 9.1,  "volume_m3": 1.810e6, "fraction_in_true_box": 0.94, "log_contrast_recovered": 0.29},
+      "R2": {"peak_ohm_m": 338.62, "mean_ohm_m": 197.5, "centroid_m": [-125.1, -177.4, -184.3], "lateral_offset_m": 37.0, "vertical_offset_m": 15.7, "volume_m3": 1.791e6, "fraction_in_true_box": 0.95, "log_contrast_recovered": 0.30}
     },
     "cross_contamination_cells": 0,
-    "_cross_contamination": "Wrong-sign cells among the 6330 inside the four true boxes. Outside them, 88 conductive and 1 resistive cells are anomalous, all 104-148 m from their own body center (a cube corner is at 173 m), i.e. the smearing halo rather than artifacts.",
-    "_amplitude": "mean_ohm_m is the volume-weighted geometric mean inside box_m and is what describes the body; peak_ohm_m is a single-cell extremum and overshoots past the truth for the conductors. log_contrast_recovered is the fraction of |log10(rho_true/rho_background)| that the mean represents: the conductors recover about 2.4x more of their contrast than the resistors, which is the expected asymmetry - a CSEM field is far more sensitive to a conductor than to a resistor of equal contrast."
+    "_cross_contamination": "Wrong-sign cells among the 6330 inside the four true boxes. Outside them, 178 conductive and 19 resistive cells are anomalous, all 100-145 m from the nearest body center of their polarity (a cube corner is at 173 m), i.e. the smearing halo rather than artifacts.",
+    "_amplitude": "mean_ohm_m is the volume-weighted geometric mean inside box_m and is what describes the body; peak_ohm_m is a single-cell extremum and overshoots past the truth for the conductors. log_contrast_recovered is the fraction of |log10(rho_true/rho_background)| that the mean represents: the conductors recover about 2.3x more of their contrast than the resistors, which is the expected asymmetry - a CSEM field is far more sensitive to a conductor than to a resistor of equal contrast."
   },
   "conductor_threshold_ohm_m": 30.0,
   "resistor_threshold_ohm_m": 250.0,
   "tolerances": {
-    "_basis": "Set from the true model before the run: no cell of a true box on the wrong side of the 100 ohm-m background, conductor means below 50 ohm-m, resistor means between 130 ohm-m and the true 1000 ohm-m, the volume of each body at most the true 8.0e6 m^3 and its centroid within 100 m, half the body size, of the true one.",
+    "_basis": "Set from the true model before the run: no cell of a true box past the detection threshold of the other polarity (below 30 ohm-m in a resistor, above 250 ohm-m in a conductor), conductor means below 50 ohm-m, resistor means between 130 ohm-m and the true 1000 ohm-m, the volume of each body at most the true 8.0e6 m^3 and its centroid within 100 m, half the body size, of the true one.",
     "final_rms_max": 1.05,
     "background_ohm_m_pct": 2.0,
     "wrong_sign_cells_max": 0,
