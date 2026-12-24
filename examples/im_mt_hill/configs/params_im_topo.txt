@@ -1,0 +1,8 @@
+# Topography stage: data of the hill computed on the inversion mesh, so the
+# true model is in the model space and RMS = 1 is attainable. Standard errors
+# 5 % sqrt(|Zxy Zyx|).
+-input_filename              outputs/input_im_topo.h5
+-output_dir                  outputs/topo/
+-im_mt_error_floor_z         0.05
+-im_rms_tol                  1.0
+-im_gtol                     1.0e-8

@@ -15,14 +15,16 @@
 #include "io.h"
 #include "kernels.h"
 #include "mt.h"
+#include "teams.h"
 #include "runtime.h"
 #include "solver.h"
+#include "trace.h"
 
 static char mtHelp[] = "================================================================\n\
  PETGEM  fm.mt  --  MT forward modeling kernel\n\
 ================================================================\n\
 \n\
- Computes the 3-D magnetotelluric response on a tetrahedral\n\
+ Computes the 3D magnetotelluric response on a tetrahedral\n\
  mesh using high-order (1..6) Nedelec finite elements.\n\
 \n\
 QUICK START\n\
@@ -36,8 +38,6 @@ REQUIRED\n\
 \n\
 OPTIONAL  (defaults in brackets)\n\
   -order <1..6>              Override bundle basis order.\n\
-  -mt_1d_refine <n>          1D element size = 3D edge / n    [10]\n\
-  -mt_1d_equation <e>        paper | h                    [paper]\n\
 \n\
 EXAMPLES\n\
   mpirun -n 96 ./fm.mt -options_file params.txt\n\
@@ -63,7 +63,7 @@ int runMtForward(int argc, char **argv) {
   Mt1DProfile  profile;
   Mt1DField    field;
   PetgemParams params;
-  MtParams     mtParams;
+  MtParams     mtParams = {.refine1D = MT_1D_REFINE};
   Grid         grid;
   PetscScalar  constFactor;
   SolveInfo    solveInfo;
@@ -76,41 +76,54 @@ int runMtForward(int argc, char **argv) {
   /* Parse user parameters */
   PetscCall(beginPhase(&run, PHASE_PARSE));
   PetscCall(readPetgemParams(&params));
-  PetscCall(readMtParams(&mtParams));
   PetscCall(endPhase(&run, PHASE_PARSE));
   if (run.helpRequested) {
     PetscCall(endHelpRun(&run));
     return 0;
   }
+  PetscCall(logFiles(comm, &params));
 
   /* Load mesh, conductivity, materials, receivers and frequency */
   PetscCall(beginPhase(&run, PHASE_LOAD));
   PetscCall(loadModelInputs(&params, &dm, &conductivity, &materialsId, &receivers));
+  traceBeginStep(TRACE_STEP_SOURCES);
   PetscCall(loadMtSettings(&params, &mtParams));
+  traceEndStep();
   PetscCall(endPhase(&run, PHASE_LOAD));
 
   /* Setup grid and boundary faces */
   PetscCall(beginPhase(&run, PHASE_GRID));
+  traceBeginStep(TRACE_STEP_SPACES);
   PetscCall(setupNedelecGrid(params.order, PETGEM_BC_NATURAL, &dm, &grid));
+  traceEndStep();
+  traceBeginStep(TRACE_STEP_BOUNDARY);
   PetscCall(getBoundaryFaces(dm, &faces));
   PetscCall(classifyMtBoxFaces(dm, faces, &tags));
+  traceEndStep();
   PetscCall(endPhase(&run, PHASE_GRID));
-  PetscCall(logGridSummary(params.inputFile, dm, &grid));
+  PetscCall(logGridSummary(dm, &grid, receivers));
 
   /* 1D boundary field, boundary right-hand side and operator */
   constFactor = iOmegaMu(mtParams.frequency);
   PetscCall(beginPhase(&run, PHASE_ASSEMBLY));
+  traceBeginStep(TRACE_STEP_BOUNDARY_FIELD);
   PetscCall(buildMt1DProfile(dm, conductivity, faces, tags, &profile));
   PetscCall(solveMt1D(&profile, &mtParams, &field));
+  traceEndStep();
+  traceBeginStep(TRACE_STEP_RHS);
   PetscCall(assembleMtBoundaryRhs(mtParams.frequency, dm, &grid, faces, tags, &field, &B));
+  traceEndStep();
+  traceBeginStep(TRACE_STEP_OPERATOR);
   PetscCall(assembleMaxwellOperator(dm, &grid, conductivity, constFactor, &A, NULL, &G));
+  traceEndStep();
   PetscCall(endPhase(&run, PHASE_ASSEMBLY));
   PetscCall(logMtSetup(comm, &mtParams, faces, &profile, &field));
-  PetscCall(logAssembly(comm, A, MT_NUM_POLARIZATIONS));
 
   /* Solve */
   PetscCall(beginPhase(&run, PHASE_SOLVE));
+  traceBeginStep(TRACE_STEP_SYSTEM);
   PetscCall(solveMaxwellSystem(dm, A, B, G, grid.fem.order, NULL, &X, &solveInfo));
+  traceEndStep();
   PetscCall(endPhase(&run, PHASE_SOLVE));
   PetscCall(logSolve(comm, &solveInfo));
 
@@ -118,7 +131,6 @@ int runMtForward(int argc, char **argv) {
   PetscCall(beginPhase(&run, PHASE_OUTPUT));
   PetscCall(computeMtResponses(&params, &mtParams, dm, &grid, receivers, X));
   PetscCall(endPhase(&run, PHASE_OUTPUT));
-  PetscCall(logReceiverOutput(comm, run.outputStage, &params, receivers));
   PetscCall(printForwardSummary(&run));
 
   /* Free memory */
@@ -136,6 +148,5 @@ int runMtForward(int argc, char **argv) {
   PetscCall(MatDestroy(&X));
   PetscCall(VecDestroy(&receivers));
 
-  PetscCall(PetscFinalize());
-  return 0;
+  return petgemTeamsFinalize();
 }

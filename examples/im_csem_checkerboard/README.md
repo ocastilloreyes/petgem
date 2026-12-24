@@ -71,20 +71,16 @@ From `reference/reference_metrics.json` (112 MPI tasks, BDDC):
 |------------------------|----------------------------------------------------------|
 | RMS of the true model  | 0.9864                                                   |
 | initial RMS            | 6.1086                                                   |
-| **final RMS**          | **1.0494** (`CONVERGED_RMSTOL`, 90 L-BFGS steps)         |
+| **final RMS**          | **1.0500** (`CONVERGED_RMSTOL`, 26 L-BFGS steps)         |
 | background resistivity | 100 Ω·m (held fixed)                                     |
 | wrong-sign cells       | **0** of the 6330 inside the true bodies                 |
-| conductors C1 / C2     | mean 32.1 / 29.5 Ω·m (true 10), offsets 15.2 / 22.8 m    |
-| resistors R1 / R2      | mean 167.7 / 164.4 Ω·m (true 1000), offsets 20.0 / 14.2 m |
+| conductors C1 / C2     | mean 21.5 / 20.3 Ω·m (true 10), offsets 15.2 / 4.7 m     |
+| resistors R1 / R2      | mean 196.8 / 197.5 Ω·m (true 1000), offsets 35.7 / 37.0 m |
 
 `analyze_inversion.py` reports **PASS** when the run is within the tolerances
 of the JSON file. It checks polarity, wrong-sign cells and the separation of
 the four bodies separately.
 
-The 90 steps took 96 objective-gradient evaluations (5 rejected
-line-search trials, plus the initial evaluation). The step count is not
-reproducible to the unit: two runs on 112 tasks took 91 and 90 steps. The
-tolerances allow for it.
-
-The conductors recover more of their contrast than the resistors, as expected
-for CSEM data.
+The 26 steps took 27 objective-gradient evaluations (the initial evaluation
+and no rejected line-search trial). The step count is not reproducible to the
+unit: two runs on 112 tasks can end a few steps apart.

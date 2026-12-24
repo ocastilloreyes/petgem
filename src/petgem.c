@@ -5,14 +5,14 @@
  *
  * Description:
  * Unified PETGEM entry point. Runs the kernel named by a positional
- * subcommand or by the -mode option: fm.csem, im.csem, fm.mt or fm.tdcsem, the same
+ * subcommand or by the -mode option: fm.csem, im.csem, fm.mt, im.mt or fm.tdcsem, the same
  * names as the standalone binaries.
  */
 
 /*
  * Usage:
- *   ./petgem fm.csem|im.csem|fm.mt|fm.tdcsem -options_file ...
- *   ./petgem -mode fm.csem|im.csem|fm.mt|fm.tdcsem -options_file ...
+ *   ./petgem fm.csem|im.csem|fm.mt|im.mt|fm.tdcsem -options_file ...
+ *   ./petgem -mode fm.csem|im.csem|fm.mt|im.mt|fm.tdcsem -options_file ...
  * The positional form takes precedence.
  */
 
@@ -36,13 +36,14 @@ static const struct {
     {"fm.csem", runCsemForward, "CSEM forward modeling"},
     {"im.csem", runCsemInverse, "CSEM inverse modeling"},
     {"fm.mt", runMtForward, "MT forward modeling"},
+    {"im.mt", runMtInverse, "MT inverse modeling"},
     {"fm.tdcsem", runTdcsemForward, "Time-domain CSEM forward modeling"},
 };
 
 /**
  * @brief Looks up a kernel by name.
  *
- * @param[in] s  Kernel name (fm.csem, im.csem, fm.mt, fm.tdcsem).
+ * @param[in] s  Kernel name (fm.csem, im.csem, fm.mt, im.mt, fm.tdcsem).
  *
  * @return KernelMain Entry point of the kernel, or NULL when s is not a kernel
  *         name.
@@ -62,6 +63,8 @@ static KernelMain findKernel(const char *s) {
  * @note Uses printf, since it runs before PetscInitialize.
  */
 static void printUsage(const char *progname) {
+  const char *slash = strrchr(progname, '/');
+  if (slash) progname = slash + 1;
   printf("Usage:\n");
   for (int i = 0; i < NUM_KERNELS; i++) {
     printf("  %s %-9s [petsc options...]   # %s\n", progname, kernels[i].name, kernels[i].summary);
@@ -69,7 +72,7 @@ static void printUsage(const char *progname) {
   printf("  %s -mode <kernel> [petsc options...]\n"
          "  %s --version\n"
          "\n"
-         "Kernel names match the standalone binaries (fm.csem, im.csem, fm.mt, fm.tdcsem).\n"
+         "Kernel names match the standalone binaries (fm.csem, im.csem, fm.mt, im.mt, fm.tdcsem).\n"
          "Pass -options_file <file.txt> for the usual params input.\n",
          progname, progname);
 }
@@ -85,7 +88,7 @@ static void printUsage(const char *progname) {
  * @return int Exit status 2.
  */
 static int unknownKernel(const char *progname, const char *what, const char *name) {
-  fprintf(stderr, "PETGEM: unknown %s '%s' (expected fm.csem, im.csem, fm.mt or fm.tdcsem)\n", what, name);
+  fprintf(stderr, "PETGEM: unknown %s '%s' (expected fm.csem, im.csem, fm.mt, im.mt or fm.tdcsem)\n", what, name);
   printUsage(progname);
   return 2;
 }

@@ -69,7 +69,7 @@ static void create_box_mesh(const PetscInt faces[3], const PetscReal lower[3], c
 }
 
 /* Per-cell conductivity Vec laid out as loadModelInputs builds it; sigmaAt(centroid) gives the three components. */
-static void create_cell_conductivity(DM dm, PetscReal (*sigmaAt)(const PetscReal centroid[3]), Vec *sigma) {
+static PETSC_UNUSED void create_cell_conductivity(DM dm, PetscReal (*sigmaAt)(const PetscReal centroid[3]), Vec *sigma) {
   DM           dmS;
   PetscSection sec;
   PetscInt     pStart, pEnd, cStart, cEnd;

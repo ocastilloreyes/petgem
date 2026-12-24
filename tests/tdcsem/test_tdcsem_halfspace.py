@@ -8,7 +8,9 @@ checks at the three inline receivers (200, 300 and 400 m):
   * the output layout and a real-valued solution,
   * the identical result on 1 and 3 ranks (order 1),
   * the step-off (DC initial field) against empymod and the superposition
-    step-on + step-off = DC field (order 2).
+    step-on + step-off = DC field (order 2),
+  * the dipole split into two grouped half-length dipoles (/sources/transmitter)
+    gives the same response (order 1, 1 and 3 ranks).
 
 ``build_bundle.sh`` builds tests/tdcsem/input.h5; ``make_reference.py``
 regenerates the golden.
@@ -19,7 +21,7 @@ import shutil
 import numpy as np
 import pytest
 
-from fmcsem_testlib import DIRECT_SOLVER, REPO_ROOT, run_kernel
+from fmcsem_testlib import DIRECT_SOLVER, REPO_ROOT, run_kernel, split_sources
 
 pytestmark = pytest.mark.slow
 
@@ -32,6 +34,7 @@ T_MIN = 1.0e-4
 RTOL = {"Ex": 0.03, "dBydt": 0.035}
 RTOL_OFF = {"Ex_off": 0.03}
 RTOL_SUM = 1.0e-6
+RTOL_GROUPED = 1.0e-8
 
 
 @pytest.fixture(scope="session")
@@ -55,10 +58,18 @@ def td_off_bundle(td_bundle, h5py_mod, tmp_path_factory):
 
 
 @pytest.fixture(scope="session")
-def td_run(fm_tdcsem_binary, td_bundle, td_off_bundle, tmp_path_factory):
+def td_grouped_bundle(td_bundle, h5py_mod, tmp_path_factory):
+    """Copy of the bundle with the dipole split into two grouped half-length dipoles."""
+    path = tmp_path_factory.mktemp("tdcsem_grouped") / "input_grouped.h5"
+    split_sources(h5py_mod, td_bundle, path)
+    return path
+
+
+@pytest.fixture(scope="session")
+def td_run(fm_tdcsem_binary, td_bundle, td_off_bundle, td_grouped_bundle, tmp_path_factory):
     """Run fm.tdcsem once per (order, rank count, case); cache + return getter."""
     outdir = tmp_path_factory.mktemp("tdcsem_runs")
-    cases = {"on": (td_bundle, []), "off": (td_off_bundle, [])}
+    cases = {"on": (td_bundle, []), "off": (td_off_bundle, []), "grouped": (td_grouped_bundle, [])}
     cache = {}
 
     def _run(order, nprocs, case="on"):
@@ -150,3 +161,20 @@ def test_tdcsem_halfspace_rank_invariant(td_run, h5py_mod):
     for name in FIELDS:
         scale = np.max(np.abs(a[name]))
         assert np.max(np.abs(a[name] - b[name])) / scale < 1e-8, f"{name} differs between 1 and 3 ranks"
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("nprocs", [1, 3])
+def test_tdcsem_grouped_dipoles(td_run, h5py_mod, nprocs):
+    p_one, o_one = td_run(1, nprocs)
+    p_grp, o_grp = td_run(1, nprocs, "grouped")
+    _check(p_one, o_one, f"order 1, {nprocs} ranks")
+    _check(p_grp, o_grp, f"order 1, {nprocs} ranks, grouped")
+    one, grp = _read(h5py_mod, o_one), _read(h5py_mod, o_grp)
+    assert np.array_equal(one["times"], grp["times"])
+    for name in FIELDS:
+        scale = np.max(np.abs(one[name]))
+        err = np.max(np.abs(grp[name] - one[name])) / scale
+        assert err < RTOL_GROUPED, f"{name}: grouped dipoles differ from the single dipole by {err:.2e}"
+    with h5py_mod.File(str(o_grp), "r") as f:
+        assert int(np.asarray(f["sources/src1"].attrs["num_records"]).ravel()[0]) == 2

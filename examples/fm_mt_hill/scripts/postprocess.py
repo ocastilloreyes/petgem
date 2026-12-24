@@ -37,6 +37,9 @@ import numpy as np
 
 matplotlib.use("Agg")
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "shared"))
+import plot_style  # noqa: E402
+
 CASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REF_FREQ = 2.0
 MODES = ("xy", "yx")
@@ -140,22 +143,26 @@ def main():
                 passed = passed and ok
 
     # Profiles along the survey line
-    fig, axes = plt.subplots(2, 2, figsize=(11, 7), sharex=True)
+    plot_style.apply()
+    fig, axes = plt.subplots(2, 2, figsize=(plot_style.FIG_WIDTH, 2 * plot_style.FIG_SIZE_PANEL[1]),
+                             sharex=True, constrained_layout=True)
     panels = [(("rho", "xy"), r"$\rho_{xy}$ ($\Omega\cdot$m)"), (("rho", "yx"), r"$\rho_{yx}$ ($\Omega\cdot$m)"),
               (("phase", "xy"), r"$\phi_{xy}$ (deg)"), (("phase", "yx"), r"$\phi_{yx}$ (deg)")]
     for ax, (key, label) in zip(axes.ravel(), panels):
-        ax.plot(x, emmi[key], "k-", lw=2, label="EMMI3D")
-        for nskin, resp in runs.items():
-            ax.plot(x, resp[key], "o-", ms=3, lw=1, label=f"fm.mt, {nskin} skin")
+        ax.plot(x, emmi[key], label="EMMI3D", **plot_style.REFERENCE)
+        for k, (nskin, resp) in enumerate(runs.items()):
+            ax.plot(x, resp[key], label=rf"\texttt{{fm.mt}}, $n_{{\mathrm{{skin}}}} = {nskin}$",
+                    **plot_style.computed(1 + k))
         ax.set_ylabel(label)
-        ax.grid(alpha=0.3)
+        ax.grid(True, **plot_style.GRID)
     for ax in axes[1]:
-        ax.set_xlabel("x (m)")
-    axes[0, 0].legend(fontsize=8)
-    fig.suptitle(f"Trapezoidal hill, {REF_FREQ} Hz, p = {args.order}")
-    fig.tight_layout()
+        ax.set_xlabel(r"$x$ (m)")
+    fig.align_ylabels(axes[:, 0])
+    fig.align_ylabels(axes[:, 1])
+    handles, labels = axes[0, 0].get_legend_handles_labels()
+    fig.legend(handles, labels, loc="outside lower center", ncol=4)
     figure = args.figure_filename or os.path.join(outputs, f"figure_p{args.order}.png")
-    fig.savefig(figure, dpi=150)
+    plot_style.save(fig, figure)
     print(f"\nFigure: {figure}")
 
     checked = [nskin for nskin in runs if nskin >= args.check_nskin]

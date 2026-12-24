@@ -3,9 +3,7 @@
 
 ``geometry/mesh.geo`` meshes only two physical volumes: AIR (tag 1, z>0)
 and BG (tag 2, z<0). The INVERT parameter region and the four anomaly bodies
-are not meshed as geometric volumes - they are assigned by re-tagging cells
-after meshing, which changes only material labels and leaves the mesh topology
-untouched. A conductivity contrast is a material value, not a mesh feature.
+are not meshed as geometric volumes - they are assigned by re-tagging cells after meshing.
 
 Produces, into ../geometry/:
 
@@ -13,8 +11,7 @@ Produces, into ../geometry/:
     mesh_true.msh   AIR, BG, INVERT, COND, RES   true model               -> fm.csem
 
 The true model is a CHECKERBOARD of four 200 m cubes at the same depth, two
-conductive and two resistive, so the two anomaly resistivities share two tags
-rather than four: COND (tag 4) carries both 10 ohm-m cubes and RES (tag 5) both
+conductive and two resistive: COND (tag 4) carries both 10 ohm-m cubes and RES (tag 5) both
 1000 ohm-m cubes.
 
 The tagging rule, applied to each tetrahedron's centroid (z NEGATIVE DOWN, the
@@ -33,19 +30,15 @@ diagonal are conductive, the two on the (+,+) and (-,-) diagonal resistive.
 
 RZ, AZT and AZB are negative (AZT is the shallower, AZB the deeper bound).
 
-RX/RZ/AC/AH/AZT/AZB are read from mesh.geo, which already declares them for
-its refinement fields.
+RX/RZ/AC/AH/AZT/AZB are read from mesh.geo.
 
 Run from anywhere; needs gmsh on PATH only for -force:
 
     python3 scripts/build_meshes.py -verify    # check shipped meshes, no writes
     python3 scripts/build_meshes.py -force     # re-mesh with gmsh, overwrite
 
-With the gmsh shipped in the petgem-env image, -force reproduces the two
-meshes BYTE-IDENTICALLY, so regenerating is safe there. Under a different gmsh
-version the mesh may differ, which changes the discretization and therefore the
-forward responses: rerun the whole pipeline (see the case README) and refresh
-reference/reference_metrics.json. Check with -verify first.
+A different gmsh version may give a different mesh; the pipeline and
+reference/reference_metrics.json must then be regenerated.
 """
 import os
 import sys

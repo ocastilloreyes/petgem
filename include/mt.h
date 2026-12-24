@@ -4,10 +4,10 @@
  * Date: 2026-10-09
  *
  * Description:
- * Magnetotelluric (MT) layer: run options, classification of the box faces
+ * Magnetotelluric (MT) layer: run settings, classification of the box faces
  * Gamma_1..Gamma_6, the 1D conductivity profile of the lateral faces, the
- * 1D boundary field H(z) of Castillo-Reyes et al. (2022), Eq. (11), the
- * boundary right-hand side, Eq. (10), and the responses at the receivers
+ * 1D boundary field H(z), (rho H')' + i omega mu H = 0, the boundary right-hand side,
+ * Eq. (10) of Castillo-Reyes et al. (2022), and the responses at the receivers
  * (impedance, apparent resistivity, phase and tipper, Appendix A).
  */
 
@@ -23,23 +23,15 @@
 /** @brief simulation_type tag of fm.mt products. */
 #define PETGEM_SIM_MT "fm.mt"
 
-/**
- * @brief 1D equation used for the boundary field H(z).
- */
-typedef enum {
-  MT_1D_EQUATION_PAPER, /**< H'' + iωμσH = 0 (Eq. 11). */
-  MT_1D_EQUATION_H      /**< (ρH')' + iωμH = 0, ρ = 1/σ. */
-} Mt1DEquation;
-
-#define MT_NUM_POLARIZATIONS 2 /**< x- and y-polarization. */
+#define MT_NUM_POLARIZATIONS 2  /**< x- and y-polarization. */
+#define MT_1D_REFINE         10 /**< 1D element size = smallest 3D edge length of the layer / MT_1D_REFINE. */
 
 /**
- * @brief MT run options.
+ * @brief MT run settings.
  */
 typedef struct {
-  PetscReal    frequency;  /**< Frequency (Hz), from the bundle's /mt/freq. */
-  PetscInt     refine1D;   /**< 1D element size = boundary 3D edge length / refine1D. */
-  Mt1DEquation equation1D; /**< 1D equation for H(z). */
+  PetscReal frequency; /**< Frequency (Hz), from the bundle's /mt/freq. */
+  PetscInt  refine1D;  /**< 1D element size = boundary 3D edge length / refine1D (MT_1D_REFINE). */
 } MtParams;
 
 /**
@@ -76,25 +68,29 @@ typedef struct {
 } Mt1DField;
 
 /**
- * @brief Reads the MT options -mt_1d_refine and -mt_1d_equation.
- *
- * @param[out] mtParams  MT options.
- *
- * @return PetscErrorCode PETSC_SUCCESS on success,
- *         or a PETSc error code otherwise.
- */
-PetscErrorCode readMtParams(MtParams *mtParams);
-
-/**
  * @brief Reads the MT frequency from the bundle's /mt/freq dataset.
  *
  * @param[in]     params  Parameters (input file).
- * @param[in,out] mtParams      MT options; frequency is set.
+ * @param[in,out] mtParams      MT settings; frequency is set.
  *
  * @return PetscErrorCode PETSC_SUCCESS on success,
  *         or a PETSc error code otherwise.
  */
 PetscErrorCode loadMtSettings(const PetgemParams *params, MtParams *mtParams);
+
+/**
+ * @brief Reads the MT frequencies from the bundle's /mt/freq dataset.
+ *
+ * The values are not validated; loadMtSettings requires one positive entry.
+ *
+ * @param[in]  params    Parameters (input file).
+ * @param[out] numFreqs  Number of frequencies.
+ * @param[out] freqs     Frequencies (Hz); free with PetscFree.
+ *
+ * @return PetscErrorCode PETSC_SUCCESS on success,
+ *         or a PETSc error code otherwise.
+ */
+PetscErrorCode loadMtFrequencies(const PetgemParams *params, PetscInt *numFreqs, PetscReal **freqs);
 
 /**
  * @brief Assigns each boundary face to a box face Gamma_1..Gamma_6.
@@ -132,12 +128,12 @@ PetscErrorCode buildMt1DProfile(const DM dm, const Vec conductivity, IS faces, c
 /**
  * @brief Solves the 1D boundary problem for H(z).
  *
- * Linear finite elements with H(z_max) = 1 and H(z_min) = 0; nodes at every
- * interface and element size h/refine1D in each layer. Solved redundantly on
- * every rank.
+ * (rho H')' + i omega mu H = 0, rho = 1/sigma, by linear finite elements with H(z_max) = 1
+ * and H(z_min) = 0; nodes at every interface and element size h/refine1D in
+ * each layer. Solved redundantly on every rank.
  *
  * @param[in]  profile  Layered conductivity.
- * @param[in]  mtParams       MT options (frequency, refine1D, equation1D).
+ * @param[in]  mtParams       MT settings (frequency, refine1D).
  * @param[out] field    Nodal H(z).
  *
  * @return PetscErrorCode PETSC_SUCCESS on success,
@@ -160,7 +156,7 @@ PetscErrorCode evalMt1DField(const Mt1DField *field, const PetscReal z, PetscSca
 /**
  * @brief Assembles the MT right-hand side, Eq. (10), for both polarizations.
  *
- *   b_j = -iωμ ∮_Γ N_j · (n × Ĥ) dΓ
+ *   b_j = -i omega mu ∮_Γ N_j · (n × Ĥ) dΓ
  *
  * with Ĥ = (0, H(z), 0) in column 0 (x-polarization) and Ĥ = (H(z), 0, 0) in
  * column 1 (y-polarization). Gamma_6 is skipped (H(z_min) = 0). Requires a
@@ -184,7 +180,7 @@ PetscErrorCode assembleMtBoundaryRhs(const PetscReal frequency, const DM dm, con
  * @brief Prints the "MT" section of the run report.
  *
  * @param[in] comm      Communicator.
- * @param[in] mtParams        MT options.
+ * @param[in] mtParams        MT settings.
  * @param[in] faces     Local boundary faces.
  * @param[in] profile   Layered conductivity of the lateral faces.
  * @param[in] field     Nodal H(z).
@@ -197,9 +193,9 @@ PetscErrorCode logMtSetup(MPI_Comm comm, const MtParams *mtParams, IS faces, con
 /**
  * @brief Computes the MT responses at the receivers and writes them to HDF5.
  *
- * E = Q_E x and H = Q_H x / (iωμ) for each polarization (columns of X). Per
+ * E = Q_E x and H = Q_H x / (i omega mu) for each polarization (columns of X). Per
  * receiver, Z = [E1 E2][H1 H2]^-1 and T = [Hz1 Hz2][H1 H2]^-1 (Eq. A.3),
- * rho_ij = |Z_ij|^2 / (ωμ) (Eq. A.4) and phi_ij = atan2(Im Z_ij, Re Z_ij) in
+ * rho_ij = |Z_ij|^2 / (omega mu) (Eq. A.4) and phi_ij = atan2(Im Z_ij, Re Z_ij) in
  * degrees (Eq. A.5). Output file `{output_dir}/{output_filename}.h5`:
  *
  *   /                          provenance attrs, frequency, num_receivers
@@ -210,7 +206,7 @@ PetscErrorCode logMtSetup(MPI_Comm comm, const MtParams *mtParams, IS faces, con
  *   /tipper                    x, y
  *
  * @param[in] params     Parameters (output paths).
- * @param[in] mtParams         MT options (frequency).
+ * @param[in] mtParams         MT settings (frequency).
  * @param[in] dm         DMPlex mesh and H(curl) discretization.
  * @param[in] grid       Finite-element grid descriptor.
  * @param[in] receivers  Serial Vec of 3·N_recv receiver coordinates.

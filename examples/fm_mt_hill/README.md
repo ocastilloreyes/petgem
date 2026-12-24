@@ -25,8 +25,8 @@ centered at the origin; the flat surface is `z = 0` (z up).
   2.1 m below the surface (`survey/receivers.txt`).
 - Domain: cube `[-L, L]³` with `L = 2000 + nskin·3500` m, i.e. the boundaries
   are `nskin` skin depths away from the survey (Table 1 of the paper).
-- Boundary condition: natural, `n × H` from the 1D field of the lateral faces
-  (Eq. 10–11 of the paper).
+- Boundary condition: natural, `n × H` (Eq. 10 of the paper) from the 1D field
+  `(ρH')' + iωμH = 0` of the lateral faces.
 
 ## Directory layout
 
@@ -40,7 +40,7 @@ fm_mt_hill/
 │   ├── mt_frequency.txt   frequency (Hz)
 │   └── sigmas.txt         per-material conductivity table (row order = tag - 1)
 ├── configs/           solver options
-│   └── params.txt         forward solve (MUMPS LU), 1D equation of the paper
+│   └── params.txt         forward solve (MUMPS LU)
 ├── scripts/           benchmark-specific drivers
 │   ├── build_bundles.sh   gmsh (or a given mesh) + preprocess --> outputs/input_p<order>_n<nskin>.h5
 │   ├── run_fm.slurm       run fm.mt
@@ -80,7 +80,8 @@ python3 examples/fm_mt_hill/scripts/postprocess.py -order 2
 `postprocess.py` reads every `outputs/responses_p<order>_n<nskin>.h5` present,
 prints the median misfit against both references, and passes when the runs with
 `nskin >= 4` are within 2 % in apparent resistivity and 1° in phase of EMMI3D.
-The published PETGEM responses reach about 1 % and 0.5° from `nskin = 4`.
+`fm.mt` is within 0.9 % and 0.1° from `nskin = 4`; the published PETGEM
+responses reach about 1 % and 0.5°.
 
 ## References
 

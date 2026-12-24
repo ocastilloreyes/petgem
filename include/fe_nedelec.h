@@ -7,7 +7,7 @@
  * Public interface for the arbitrary-order H(curl) Nedelec basis on the
  * reference tetrahedron. The handle is opaque; create one per
  * order, evaluate values/curls at reference-cell points, and query the
- * defining-functional node/tangent of each DOF for the discrete gradient.
+ * defining-functional node/tangent of each dof for the discrete gradient.
  *
  * A single handle is not reentrant: evaluation writes through scratch owned
  * by the handle.
@@ -22,7 +22,7 @@
 typedef struct FeNedelec FeNedelec;
 
 /**
- * @brief Number of H(curl) DOFs for a Nedelec element of the given order.
+ * @brief Number of H(curl) dofs for a Nedelec element of the given order.
  *
  * @param[in] order  Polynomial order p (>= 1).
  * @return order*(order+2)*(order+3)/2, or 0 when order < 1.
@@ -51,11 +51,11 @@ PetscErrorCode feNedelecCreate(PetscInt order, FeNedelec **out);
 PetscErrorCode feNedelecDestroy(FeNedelec **fe);
 
 /**
- * @brief Returns the number of H(curl) DOFs (0 if fe is NULL).
+ * @brief Returns the number of H(curl) dofs (0 if fe is NULL).
  *
  * @param[in] fe  Nedelec element, or NULL.
  *
- * @return PetscInt Number of H(curl) DOFs.
+ * @return PetscInt Number of H(curl) dofs.
  */
 PetscInt feNedelecGetDof(const FeNedelec *fe);
 
@@ -97,12 +97,12 @@ PetscErrorCode feNedelecCalcVShape(const FeNedelec *fe, PetscReal x, PetscReal y
 PetscErrorCode feNedelecCalcCurlShape(const FeNedelec *fe, PetscReal x, PetscReal y, PetscReal z, PetscReal *curl);
 
 /**
- * @brief Returns the defining-functional node and tangent of a DOF.
+ * @brief Returns the defining-functional node and tangent of a dof.
  *
  * @param[in]  fe       Element handle.
- * @param[in]  m        DOF index in [0, dof).
+ * @param[in]  m        Index of the dof in [0, dof).
  * @param[out] node     Reference-cell node coordinates (3); may be NULL.
- * @param[out] tangent  DOF tangent direction (3); may be NULL.
+ * @param[out] tangent  Tangent direction of the dof (3); may be NULL.
  *
  * @return PetscErrorCode PETSC_SUCCESS on success,
  *         or a PETSc error code otherwise.

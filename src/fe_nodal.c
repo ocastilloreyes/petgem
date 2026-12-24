@@ -30,10 +30,7 @@
 #include "constants.h"
 #include "fe_nodal.h"
 
-/* DMPlex closure edge slots E0..E5 -> their two local cell vertices (from the
- * reference-cell topology probe). Only the vertex pair is used; the dof order
- * along the edge is set by vertex coordinate (orientation), so the stored pair
- * order is irrelevant. */
+/* DMPlex closure edge slots E0..E5 -> their two local cell vertices (unordered pair). */
 static const PetscInt feNodalEdgeV[NUM_EDGES_PER_CELL][2] = {{0, 1}, {1, 2}, {2, 0}, {0, 3}, {3, 1}, {2, 3}};
 
 /* DMPlex closure face slots F0..F3 -> their three local cell vertices (closure face
@@ -97,11 +94,6 @@ static inline PetscInt feNodalTriIndex(PetscInt m, PetscInt i, PetscInt j) {
  * of ShapH and GradH. The precomputed 1D factors L[i][k]=L_k(lam_i) and
  * dL[i][k]=L_k'(lam_i) are supplied by the caller.
  *
- * @note L and dL are read-only here but are passed non-const: implicitly adding
- *       const to a pointer-to-array type is an ISO C constraint violation
- *       flagged by -Wpedantic, so the qualifier is dropped rather than cast at
- *       every call site.
- *
  * @param[in]  L      1D nodal factors L[i][k] = L_k(lam_i).
  * @param[in]  dL     1D nodal factor derivatives dL[i][k] = L_k'(lam_i).
  * @param[in]  dlam   Constant barycentric gradients, [4][NUM_DIMENSIONS].
@@ -144,10 +136,10 @@ PetscBool feNodalSupports(PetscInt order) {
  * reference-cell point and writes the shape values and reference gradients in
  * DMPlex H1 closure order [volume, face, edge, vertex]. It first builds the 1D
  * nodal factors L_k(lam_i) and their derivatives by recurrence, then emits the
- * vertex, edge, face and volume DOFs via feNodalEmit. Edge and face DOFs are
+ * vertex, edge, face and volume dofs via feNodalEmit. Edge and face dofs are
  * oriented geometrically by lexicographic vertex coordinate (using the cell
  * vertex coordinates), so the emitted ordering matches the Nedelec side and the
- * two spaces stay conforming; volume DOFs are never shared and use a fixed
+ * two spaces stay conforming; volume dofs are never shared and use a fixed
  * enumeration.
  */
 PetscErrorCode feNodalH1Shape(PetscInt order, const PetscReal *vertexCoords, const PetscReal X[3], PetscReal *ShapH, PetscReal **GradH) {

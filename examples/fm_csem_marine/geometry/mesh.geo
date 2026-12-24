@@ -4,8 +4,7 @@
 *
 * Canonical 3D controlled-source electromagnetic (CSEM) benchmark: a
 * thin, resistive hydrocarbon layer buried in conductive marine
-* sediments beneath a seawater column - the classic setup showing that
-* marine CSEM can detect a thin resistor. The four layered materials are
+* sediments beneath a seawater column. The four layered materials are
 * meshed as separate physical volumes; an x-directed horizontal electric
 * dipole (HED) is towed just above the seafloor and the inline Ex
 * response is recorded along a seafloor receiver profile.

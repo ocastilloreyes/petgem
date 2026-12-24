@@ -4,11 +4,12 @@
  * Date: 2026-10-09
  *
  * Description:
- * Input and output of the CSEM inversion: options, sources, observed data,
- * results and VTU snapshots.
+ * Input and output of the inversion: options, CSEM sources, observed data,
+ * run report, results and VTU snapshots.
  */
 
 /* C libraries */
+#include <stdint.h>
 #include <hdf5.h>
 #include <stdio.h>
 #include <string.h>
@@ -24,6 +25,7 @@
 #include "inversion.h"
 #include "inversion_internal.h"
 #include "io.h"
+#include "trace.h"
 
 /**
  * @brief Resolves the -im_data_components names into data components.
@@ -61,59 +63,123 @@ static PetscErrorCode setDataComponents(char *names[], PetscInt n, ImParams *imP
 }
 
 /**
- * @brief Writes this rank's VTU piece: exploded tetrahedra with the cell field rho.
+ * @brief Writes bytes as base64 (RFC 4648, padded).
  *
- * Every cell carries its own 4 vertices, so no global point numbering is
- * needed. Ranks without cells write a valid empty piece.
+ * @param[in] fp     Output file.
+ * @param[in] data   Bytes.
+ * @param[in] nbytes Byte count.
+ */
+static void writeBase64(FILE *fp, const unsigned char *data, size_t nbytes) {
+  static const char table[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  char              out[4];
+
+  for (size_t i = 0; i < nbytes; i += 3) {
+    const unsigned b0 = data[i];
+    const unsigned b1 = (i + 1 < nbytes) ? data[i + 1] : 0;
+    const unsigned b2 = (i + 2 < nbytes) ? data[i + 2] : 0;
+
+    out[0] = table[b0 >> 2];
+    out[1] = table[((b0 & 0x03) << 4) | (b1 >> 4)];
+    out[2] = (i + 1 < nbytes) ? table[((b1 & 0x0f) << 2) | (b2 >> 6)] : '=';
+    out[3] = (i + 2 < nbytes) ? table[b2 & 0x3f] : '=';
+    fwrite(out, 1, 4, fp);
+  }
+}
+
+/**
+ * @brief Writes one inline binary DataArray: one base64 block of the UInt64 byte count followed by the data.
  *
- * @param[in] filename  Output .vtu path.
- * @param[in] nCells    Number of owned cells.
- * @param[in] coords    Vertex coordinates, 12 reals per cell.
- * @param[in] rho       Resistivity per cell.
+ * @param[in] fp      Output file.
+ * @param[in] attrs   DataArray attributes (type, Name, NumberOfComponents).
+ * @param[in] data    Array bytes (little endian).
+ * @param[in] nbytes  Byte count.
  *
  * @return PetscErrorCode PETSC_SUCCESS on success,
  *         or a PETSc error code otherwise.
  */
-static PetscErrorCode writeVtuPiece(const char *filename, PetscInt nCells, const PetscReal *coords, const PetscReal *rho) {
+static PetscErrorCode writeBinaryDataArray(FILE *fp, const char *attrs, const void *data, size_t nbytes) {
   PetscFunctionBeginUser;
-  FILE          *fp   = fopen(filename, "w");
-  const PetscInt npts = 4 * nCells;
+  const uint64_t header = (uint64_t)nbytes;
+  unsigned char *buf;
 
-  PetscCheck(fp, PETSC_COMM_SELF, PETSC_ERR_FILE_OPEN, "writeVtuPiece: cannot open %s", filename);
-  fprintf(fp, "<?xml version=\"1.0\"?>\n");
-  fprintf(fp, "<VTKFile type=\"UnstructuredGrid\" version=\"0.1\" byte_order=\"LittleEndian\">\n");
-  fprintf(fp, "  <UnstructuredGrid>\n");
-  fprintf(fp, "    <Piece NumberOfPoints=\"%" PetscInt_FMT "\" NumberOfCells=\"%" PetscInt_FMT "\">\n", npts, nCells);
-  fprintf(fp, "      <Points>\n");
-  fprintf(fp, "        <DataArray type=\"Float64\" NumberOfComponents=\"3\" format=\"ascii\">\n");
-  for (PetscInt p = 0; p < npts; p++) {
-    fprintf(fp, "%.9g %.9g %.9g\n", (double)coords[3 * p], (double)coords[3 * p + 1], (double)coords[3 * p + 2]);
-  }
-  fprintf(fp, "        </DataArray>\n      </Points>\n");
-  fprintf(fp, "      <Cells>\n");
-  fprintf(fp, "        <DataArray type=\"Int64\" Name=\"connectivity\" format=\"ascii\">\n");
-  for (PetscInt p = 0; p < npts; p++) fprintf(fp, "%" PetscInt_FMT " ", p);
+  PetscCall(PetscMalloc1(sizeof(header) + nbytes, &buf));
+  PetscCall(PetscMemcpy(buf, &header, sizeof(header)));
+  if (nbytes) PetscCall(PetscMemcpy(buf + sizeof(header), data, nbytes));
+  fprintf(fp, "        <DataArray %s format=\"binary\">\n          ", attrs);
+  writeBase64(fp, buf, sizeof(header) + nbytes);
   fprintf(fp, "\n        </DataArray>\n");
-  fprintf(fp, "        <DataArray type=\"Int64\" Name=\"offsets\" format=\"ascii\">\n");
-  for (PetscInt c = 1; c <= nCells; c++) fprintf(fp, "%" PetscInt_FMT " ", 4 * c);
-  fprintf(fp, "\n        </DataArray>\n");
-  fprintf(fp, "        <DataArray type=\"UInt8\" Name=\"types\" format=\"ascii\">\n");
-  for (PetscInt c = 0; c < nCells; c++) fprintf(fp, "10 "); /* VTK_TETRA */
-  fprintf(fp, "\n        </DataArray>\n      </Cells>\n");
-  fprintf(fp, "      <CellData Scalars=\"rho\">\n");
-  fprintf(fp, "        <DataArray type=\"Float64\" Name=\"rho\" format=\"ascii\">\n");
-  for (PetscInt c = 0; c < nCells; c++) fprintf(fp, "%.9g\n", (double)rho[c]);
-  fprintf(fp, "        </DataArray>\n");
-  fprintf(fp, "      </CellData>\n");
-  fprintf(fp, "    </Piece>\n  </UnstructuredGrid>\n</VTKFile>\n");
-  fclose(fp);
+  PetscCall(PetscFree(buf));
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
 /**
- * @brief Name of the VTU piece of one rank, relative to the snapshot directory.
+ * @brief Writes this rank's VTU piece: exploded tetrahedra with per-cell fields.
  *
- * @param[in]  iter  Iteration.
+ * Every cell carries its own 4 vertices, so no global point numbering is
+ * needed. Ranks without cells write a valid empty piece. Arrays are inline
+ * binary (base64, UInt64 header).
+ *
+ * @param[in] filename   Output .vtu path.
+ * @param[in] nCells     Number of owned cells.
+ * @param[in] coords     Vertex coordinates, 12 reals per cell.
+ * @param[in] numFields  Number of cell fields; the first is the active scalar.
+ * @param[in] names      Field names.
+ * @param[in] values     Field values per cell.
+ *
+ * @return PetscErrorCode PETSC_SUCCESS on success,
+ *         or a PETSc error code otherwise.
+ */
+static PetscErrorCode writeVtuPiece(const char *filename, PetscInt nCells, const PetscReal *coords, PetscInt numFields,
+                                    const char *const names[], const PetscReal *const values[]) {
+  PetscFunctionBeginUser;
+  FILE          *fp   = fopen(filename, "w");
+  const PetscInt npts = 4 * nCells;
+  int64_t       *ints;
+  uint8_t       *types;
+  double        *reals;
+  char           attrs[256];
+
+  PetscCheck(fp, PETSC_COMM_SELF, PETSC_ERR_FILE_OPEN, "writeVtuPiece: cannot open %s", filename);
+  PetscCall(PetscMalloc1(PetscMax(npts, 1), &ints));
+  PetscCall(PetscMalloc1(PetscMax(nCells, 1), &types));
+  PetscCall(PetscMalloc1(PetscMax(3 * npts, 1), &reals));
+
+  fprintf(fp, "<?xml version=\"1.0\"?>\n");
+  fprintf(fp, "<VTKFile type=\"UnstructuredGrid\" version=\"1.0\" byte_order=\"LittleEndian\" header_type=\"UInt64\">\n");
+  fprintf(fp, "  <UnstructuredGrid>\n");
+  fprintf(fp, "    <Piece NumberOfPoints=\"%" PetscInt_FMT "\" NumberOfCells=\"%" PetscInt_FMT "\">\n", npts, nCells);
+  fprintf(fp, "      <Points>\n");
+  for (PetscInt i = 0; i < 3 * npts; i++) reals[i] = (double)coords[i];
+  PetscCall(writeBinaryDataArray(fp, "type=\"Float64\" NumberOfComponents=\"3\"", reals, (size_t)(3 * npts) * sizeof(double)));
+  fprintf(fp, "      </Points>\n");
+  fprintf(fp, "      <Cells>\n");
+  for (PetscInt p = 0; p < npts; p++) ints[p] = (int64_t)p;
+  PetscCall(writeBinaryDataArray(fp, "type=\"Int64\" Name=\"connectivity\"", ints, (size_t)npts * sizeof(int64_t)));
+  for (PetscInt c = 0; c < nCells; c++) ints[c] = (int64_t)(4 * (c + 1));
+  PetscCall(writeBinaryDataArray(fp, "type=\"Int64\" Name=\"offsets\"", ints, (size_t)nCells * sizeof(int64_t)));
+  for (PetscInt c = 0; c < nCells; c++) types[c] = 10; /* VTK_TETRA */
+  PetscCall(writeBinaryDataArray(fp, "type=\"UInt8\" Name=\"types\"", types, (size_t)nCells));
+  fprintf(fp, "      </Cells>\n");
+  fprintf(fp, "      <CellData Scalars=\"%s\">\n", names[0]);
+  for (PetscInt f = 0; f < numFields; f++) {
+    for (PetscInt c = 0; c < nCells; c++) reals[c] = (double)values[f][c];
+    PetscCall(PetscSNPrintf(attrs, sizeof(attrs), "type=\"Float64\" Name=\"%s\"", names[f]));
+    PetscCall(writeBinaryDataArray(fp, attrs, reals, (size_t)nCells * sizeof(double)));
+  }
+  fprintf(fp, "      </CellData>\n");
+  fprintf(fp, "    </Piece>\n  </UnstructuredGrid>\n</VTKFile>\n");
+  PetscCheck(!ferror(fp), PETSC_COMM_SELF, PETSC_ERR_FILE_WRITE, "writeVtuPiece: write error on %s", filename);
+  fclose(fp);
+  PetscCall(PetscFree(ints));
+  PetscCall(PetscFree(types));
+  PetscCall(PetscFree(reals));
+  PetscFunctionReturn(PETSC_SUCCESS);
+}
+
+/**
+ * @brief Name of the VTU piece of one rank, relative to the directory of the master file.
+ *
+ * @param[in]  stem  File stem.
  * @param[in]  rank  Rank.
  * @param[out] name  Piece name.
  * @param[in]  len   Size of name.
@@ -121,30 +187,33 @@ static PetscErrorCode writeVtuPiece(const char *filename, PetscInt nCells, const
  * @return PetscErrorCode PETSC_SUCCESS on success,
  *         or a PETSc error code otherwise.
  */
-static PetscErrorCode vtuPieceName(PetscInt iter, PetscMPIInt rank, char *name, size_t len) {
+static PetscErrorCode vtuPieceName(const char *stem, PetscMPIInt rank, char *name, size_t len) {
   PetscFunctionBeginUser;
-  PetscCall(PetscSNPrintf(name, len, "iter%04" PetscInt_FMT "_r%04d.vtu", iter, rank));
+  PetscCall(PetscSNPrintf(name, len, "%s_r%04d.vtu", stem, rank));
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
 /**
  * @brief Writes the master .pvtu file that references the pieces of all ranks.
  *
- * @param[in] filename  Master file.
- * @param[in] iter      Iteration.
- * @param[in] size      Number of ranks.
+ * @param[in] filename   Master file.
+ * @param[in] stem       File stem of the pieces.
+ * @param[in] size       Number of ranks.
+ * @param[in] numFields  Number of cell fields.
+ * @param[in] names      Field names.
  *
  * @return PetscErrorCode PETSC_SUCCESS on success,
  *         or a PETSc error code otherwise.
  */
-static PetscErrorCode writePvtuMaster(const char *filename, PetscInt iter, PetscMPIInt size) {
+static PetscErrorCode writePvtuMaster(const char *filename, const char *stem, PetscMPIInt size, PetscInt numFields,
+                                      const char *const names[]) {
   PetscFunctionBeginUser;
   FILE *fp = fopen(filename, "w");
   char  piece[PETSC_MAX_PATH_LEN];
 
   PetscCheck(fp, PETSC_COMM_SELF, PETSC_ERR_FILE_OPEN, "writePvtuMaster: cannot open %s", filename);
   fprintf(fp, "<?xml version=\"1.0\"?>\n");
-  fprintf(fp, "<VTKFile type=\"PUnstructuredGrid\" version=\"0.1\" byte_order=\"LittleEndian\">\n");
+  fprintf(fp, "<VTKFile type=\"PUnstructuredGrid\" version=\"1.0\" byte_order=\"LittleEndian\" header_type=\"UInt64\">\n");
   fprintf(fp, "  <PUnstructuredGrid GhostLevel=\"0\">\n");
   fprintf(fp, "    <PPoints>\n");
   fprintf(fp, "      <PDataArray type=\"Float64\" NumberOfComponents=\"3\"/>\n");
@@ -154,11 +223,11 @@ static PetscErrorCode writePvtuMaster(const char *filename, PetscInt iter, Petsc
   fprintf(fp, "      <PDataArray type=\"Int64\" Name=\"offsets\"/>\n");
   fprintf(fp, "      <PDataArray type=\"UInt8\" Name=\"types\"/>\n");
   fprintf(fp, "    </PCells>\n");
-  fprintf(fp, "    <PCellData Scalars=\"rho\">\n");
-  fprintf(fp, "      <PDataArray type=\"Float64\" Name=\"rho\"/>\n");
+  fprintf(fp, "    <PCellData Scalars=\"%s\">\n", names[0]);
+  for (PetscInt f = 0; f < numFields; f++) fprintf(fp, "      <PDataArray type=\"Float64\" Name=\"%s\"/>\n", names[f]);
   fprintf(fp, "    </PCellData>\n");
   for (PetscMPIInt rank = 0; rank < size; rank++) {
-    PetscCall(vtuPieceName(iter, rank, piece, sizeof(piece)));
+    PetscCall(vtuPieceName(stem, rank, piece, sizeof(piece)));
     fprintf(fp, "    <Piece Source=\"%s\"/>\n", piece);
   }
   fprintf(fp, "  </PUnstructuredGrid>\n</VTKFile>\n");
@@ -167,23 +236,88 @@ static PetscErrorCode writePvtuMaster(const char *filename, PetscInt iter, Petsc
 }
 
 /**
- * @brief Copies @p src into a new named MPI Vec with no DM attached.
+ * @brief Copies a per-cell global Vec into a new named MPI Vec in the bundle cell order.
  *
- * @param[in]  src   Vec to copy.
- * @param[in]  name  Name of the copy (HDF5 dataset name).
- * @param[out] out   The copy.
+ * @param[in]  src        Global Vec of a per-cell DM: bs values per owned cell, in cell order.
+ * @param[in]  bs         Values per cell.
+ * @param[in]  blocked    PETSC_TRUE to give the copy block size bs (one HDF5 row per cell).
+ * @param[in]  cellIndex  Bundle cell index of every owned cell.
+ * @param[in]  name       Name of the copy (HDF5 dataset name).
+ * @param[out] out        The copy: bs values per cell, cells in the bundle order.
  *
  * @return PetscErrorCode PETSC_SUCCESS on success,
  *         or a PETSc error code otherwise.
  */
-static PetscErrorCode createPlainCopy(Vec src, const char *name, Vec *out) {
+static PetscErrorCode createBundleOrderCopy(Vec src, PetscInt bs, PetscBool blocked, IS cellIndex, const char *name, Vec *out) {
   PetscFunctionBeginUser;
-  PetscInt localSize, globalSize;
+  PetscInt           localSize, globalSize, numCells;
+  const PetscInt    *idx;
+  const PetscScalar *v;
+
   PetscCall(VecGetLocalSize(src, &localSize));
   PetscCall(VecGetSize(src, &globalSize));
-  PetscCall(VecCreateMPI(PetscObjectComm((PetscObject)src), localSize, globalSize, out));
-  PetscCall(VecCopy(src, *out));
+  PetscCall(ISGetLocalSize(cellIndex, &numCells));
+  PetscCheck(localSize == bs * numCells, PETSC_COMM_SELF, PETSC_ERR_ARG_SIZ,
+             "%s: %" PetscInt_FMT " local values for %" PetscInt_FMT " cells", name, localSize, numCells);
+  PetscCall(VecCreate(PetscObjectComm((PetscObject)src), out));
+  PetscCall(VecSetSizes(*out, PETSC_DECIDE, globalSize));
+  if (blocked) PetscCall(VecSetBlockSize(*out, bs));
+  PetscCall(VecSetType(*out, VECMPI));
+  PetscCall(ISGetIndices(cellIndex, &idx));
+  PetscCall(VecGetArrayRead(src, &v));
+  for (PetscInt i = 0; i < numCells; i++)
+    for (PetscInt j = 0; j < bs; j++) PetscCall(VecSetValue(*out, bs * idx[i] + j, v[bs * i + j], INSERT_VALUES));
+  PetscCall(VecRestoreArrayRead(src, &v));
+  PetscCall(ISRestoreIndices(cellIndex, &idx));
+  PetscCall(VecAssemblyBegin(*out));
+  PetscCall(VecAssemblyEnd(*out));
   PetscCall(PetscObjectSetName((PetscObject)*out, name));
+  PetscFunctionReturn(PETSC_SUCCESS);
+}
+
+/**
+ * @brief Loads /log_perturbation of a previous inversion output into X.
+ */
+PetscErrorCode loadRestartModel(const char *file, IS cellIndex, PetscInt bs, Vec X) {
+  PetscFunctionBeginUser;
+  MPI_Comm        comm = PetscObjectComm((PetscObject)X);
+  PetscViewer     viewer;
+  Vec             saved;
+  IS              from, to;
+  VecScatter      scatter;
+  PetscInt        n, N, nSaved, bsSaved, rstart, numCells;
+  const PetscInt *idx;
+  PetscBool       exists;
+
+  PetscCall(PetscTestFile(file, 'r', &exists));
+  PetscCheck(exists, comm, PETSC_ERR_FILE_OPEN, "-im_restart: cannot read %s", file);
+  PetscCall(VecCreate(comm, &saved));
+  PetscCall(PetscObjectSetName((PetscObject)saved, "log_perturbation"));
+  PetscCall(PetscViewerHDF5Open(comm, file, FILE_MODE_READ, &viewer));
+  PetscCall(VecLoad(saved, viewer));
+  PetscCall(PetscViewerDestroy(&viewer));
+  PetscCall(VecGetSize(saved, &nSaved));
+  PetscCall(VecGetBlockSize(saved, &bsSaved));
+  PetscCall(VecGetSize(X, &N));
+  PetscCheck(nSaved == N && bsSaved == bs, comm, PETSC_ERR_FILE_UNEXPECTED,
+             "-im_restart: %s holds %" PetscInt_FMT " cells with %" PetscInt_FMT " values each, the model has %" PetscInt_FMT
+             " cells with %" PetscInt_FMT " (-im_anisotropy)",
+             file, nSaved / bsSaved, bsSaved, N / bs, bs);
+
+  PetscCall(VecGetLocalSize(X, &n));
+  PetscCall(VecGetOwnershipRange(X, &rstart, NULL));
+  PetscCall(ISGetLocalSize(cellIndex, &numCells));
+  PetscCall(ISGetIndices(cellIndex, &idx));
+  PetscCall(ISCreateBlock(comm, bs, numCells, idx, PETSC_COPY_VALUES, &from));
+  PetscCall(ISRestoreIndices(cellIndex, &idx));
+  PetscCall(ISCreateStride(comm, n, rstart, 1, &to));
+  PetscCall(VecScatterCreate(saved, from, X, to, &scatter));
+  PetscCall(VecScatterBegin(scatter, saved, X, INSERT_VALUES, SCATTER_FORWARD));
+  PetscCall(VecScatterEnd(scatter, saved, X, INSERT_VALUES, SCATTER_FORWARD));
+  PetscCall(VecScatterDestroy(&scatter));
+  PetscCall(ISDestroy(&from));
+  PetscCall(ISDestroy(&to));
+  PetscCall(VecDestroy(&saved));
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
@@ -204,41 +338,10 @@ static PetscErrorCode createPlainCopy(Vec src, const char *name, Vec *out) {
  */
 static PetscErrorCode readObservedExternal(const char *file, const char *name, PetscInt numFreqs, PetscInt numReceivers, PetscScalar *obs) {
   PetscFunctionBeginUser;
-  MPI_Comm    comm = PETSC_COMM_WORLD;
-  PetscMPIInt rank;
-  char        path[64];
+  PetscBool found;
 
-  PetscCall(PetscSNPrintf(path, sizeof(path), "/observed/%s", name));
-  PetscCallMPI(MPI_Comm_rank(comm, &rank));
-  if (rank == 0) {
-    hid_t   fileId, dset, space, h5complex;
-    hsize_t dims[2] = {0, 0};
-    herr_t  status;
-
-    fileId = H5Fopen(file, H5F_ACC_RDONLY, H5P_DEFAULT);
-    PetscCheck(fileId >= 0, PETSC_COMM_SELF, PETSC_ERR_FILE_OPEN, "Cannot open %s", file);
-    PetscCheck(H5Lexists(fileId, "/observed", H5P_DEFAULT) > 0 && H5Lexists(fileId, path, H5P_DEFAULT) > 0, PETSC_COMM_SELF,
-               PETSC_ERR_FILE_READ, "Cannot find %s in %s (see -im_data_components)", path, file);
-    dset = H5Dopen2(fileId, path, H5P_DEFAULT);
-    PetscCheck(dset >= 0, PETSC_COMM_SELF, PETSC_ERR_FILE_READ, "Cannot open %s in %s", path, file);
-    space = H5Dget_space(dset);
-    PetscCheck(H5Sget_simple_extent_ndims(space) == 2, PETSC_COMM_SELF, PETSC_ERR_FILE_READ, "%s must be 2D", path);
-    H5Sget_simple_extent_dims(space, dims, NULL);
-    H5Sclose(space);
-    PetscCheck((PetscInt)dims[0] == numFreqs && (PetscInt)dims[1] == numReceivers, PETSC_COMM_SELF, PETSC_ERR_FILE_READ,
-               "%s shape [%llu x %llu] != expected [%" PetscInt_FMT " x %" PetscInt_FMT "]", path, (unsigned long long)dims[0],
-               (unsigned long long)dims[1], numFreqs, numReceivers);
-
-    h5complex = H5Tcreate(H5T_COMPOUND, sizeof(PetscScalar));
-    H5Tinsert(h5complex, "r", 0, H5T_NATIVE_DOUBLE);
-    H5Tinsert(h5complex, "i", sizeof(double), H5T_NATIVE_DOUBLE);
-    status = H5Dread(dset, h5complex, H5S_ALL, H5S_ALL, H5P_DEFAULT, obs);
-    H5Tclose(h5complex);
-    H5Dclose(dset);
-    H5Fclose(fileId);
-    PetscCheck(status >= 0, PETSC_COMM_SELF, PETSC_ERR_FILE_READ, "Cannot read %s from %s", path, file);
-  }
-  PetscCallMPI(MPI_Bcast(obs, (PetscMPIInt)(numFreqs * numReceivers), MPIU_SCALAR, 0, comm));
+  PetscCall(readObservedDataset(file, name, numFreqs, numReceivers, PETSC_TRUE, obs, &found));
+  PetscCheck(found, PETSC_COMM_WORLD, PETSC_ERR_FILE_READ, "Cannot find /observed/%s in %s (see -im_data_components)", name, file);
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
@@ -356,41 +459,33 @@ void imDataComponentFields(ImDataComponent comp, ReceiverField *numerator, Recei
 /**
  * @brief Reads inversion parameters from the PETSc options database.
  *
- * This function initializes inversion-control parameters and applies
- * optional CLI overrides for optimization, regularization, diagnostics,
- * and debugging behavior.
- *
- * The FEM basis order (-order) is optional. The value of the bundled
- * HDF5 input is propagated into the inversion parameters after
- * loadModelInputs. A CLI-provided -order
- * overrides the bundled value. A value of 0 means "not overridden".
- *
- * The routine also initializes defaults for L-BFGS settings, Tikhonov
- * regularization, RMS stopping criteria, snapshot generation, and
- * optional smoothing controls.
- *
- * Transmiter/frequency metadata is not loaded here; it is populated later
- * from the unified input bundle.
+ * Sets the defaults and applies the -im_* options and the common PETGEM
+ * parameters. The frequencies and sources are set by setupInversionSources.
  */
 PetscErrorCode readImParams(ImParams *imParams) {
   PetscFunctionBeginUser;
 
-  /* Inversion control defaults (read into the struct so the option block
-   * below can honor them when the corresponding -im_* flag is absent). */
+  /* Inversion control defaults */
   imParams->maxIter               = 80;
   imParams->lbfgsMemory           = 5;
   imParams->lambda                = 0.1;
+  imParams->anisotropy            = IM_ISOTROPIC;
+  imParams->lambdaAnisotropy      = 0.0;
   imParams->errorLevel            = 0.01;
+  imParams->huber                 = 0.0;
   imParams->gtol                  = 1e-5;
   imParams->rmsTol                = 0.0; /* 0 => disabled */
-  imParams->diagGradientWeight    = 0.0;
   imParams->numFixedMaterials     = IM_MAX_FIXED_MATERIALS;
   imParams->fixedMaterialsFromCli = PETSC_FALSE;
   imParams->snapshotInterval      = 0;
+  imParams->restartFile[0]        = '\0';
   imParams->observedMode          = OBS_EXTERNAL;
   imParams->observedFile[0]       = '\0';
   imParams->rmsRelTol             = 1.0e-3; /* <0.1% improvement/iter => plateau */
   imParams->rmsStallWindow        = 3;
+  imParams->precondProbes         = 0;
+  imParams->precondPower          = 0.5;
+  imParams->precondRefresh        = 0;
   imParams->gradientCheck         = PETSC_FALSE;
   imParams->numCheckSteps         = 4;
   imParams->checkSteps[0]         = 1e-1;
@@ -399,14 +494,36 @@ PetscErrorCode readImParams(ImParams *imParams) {
   imParams->checkSteps[3]         = 1e-4;
   imParams->numComponents         = 1;
   imParams->components[0]         = IM_DATA_EX;
+  imParams->jacobian              = PETSC_FALSE;
+  imParams->jacobianCheck         = PETSC_FALSE;
+  imParams->jacobianWrite         = PETSC_FALSE;
+  imParams->jacobianBatch         = 16;
+  imParams->jacobianMemory        = 1.0;
+  imParams->posterior             = PETSC_FALSE;
+  imParams->posteriorCheck        = PETSC_FALSE;
+  imParams->posteriorRank         = 0;
+  imParams->posteriorTol          = 0.03;
+  imParams->posteriorModes        = 0;
+  imParams->numPsfPoints          = 0;
 
   /* -order is parsed by readPetgemParams() into imParams->common.order. */
   PetscOptionsBegin(PETSC_COMM_WORLD, NULL, "im.csem: inversion options (optional)", "PETGEM");
   PetscCall(PetscOptionsInt("-im_max_iter", "Maximum L-BFGS iterations", "im.csem", imParams->maxIter, &imParams->maxIter, NULL));
   PetscCall(PetscOptionsInt("-im_lbfgs_memory", "L-BFGS memory size M", "im.csem", imParams->lbfgsMemory, &imParams->lbfgsMemory, NULL));
   PetscCall(PetscOptionsReal("-im_lambda", "Tikhonov regularization weight", "im.csem", imParams->lambda, &imParams->lambda, NULL));
+  {
+    const char *modes[] = {"iso", "vti"};
+    PetscInt    idx     = (PetscInt)imParams->anisotropy;
+    PetscCall(PetscOptionsEList("-im_anisotropy", "Model parameters per cell: 'iso' log(rho) or 'vti' log(rho_h), log(rho_v)", "im.csem",
+                                modes, 2, modes[idx], &idx, NULL));
+    imParams->anisotropy = (ImAnisotropy)idx;
+  }
+  PetscCall(PetscOptionsReal("-im_lambda_anisotropy", "Weight lambda_a of lambda_a ||X_h - X_v||^2 / N (-im_anisotropy vti)", "im.csem",
+                             imParams->lambdaAnisotropy, &imParams->lambdaAnisotropy, NULL));
   PetscCall(PetscOptionsReal("-im_error_level", "Relative data-error level (CLI overrides bundle /observed@error_level)", "im.csem",
                              imParams->errorLevel, &imParams->errorLevel, &imParams->errorLevelFromCli));
+  PetscCall(PetscOptionsReal("-im_huber", "Huber threshold in data errors: weighted residuals above it enter the misfit linearly (0 = L2)",
+                             "im.csem", imParams->huber, &imParams->huber, NULL));
   PetscCall(PetscOptionsReal("-im_gtol", "Gradient-norm convergence tolerance", "im.csem", imParams->gtol, &imParams->gtol, NULL));
   PetscCall(PetscOptionsReal("-im_rms_tol", "Absolute RMS early-stop threshold (0 = disabled)", "im.csem", imParams->rmsTol,
                              &imParams->rmsTol, NULL));
@@ -414,16 +531,23 @@ PetscErrorCode readImParams(ImParams *imParams) {
                              imParams->rmsRelTol, &imParams->rmsRelTol, NULL));
   PetscCall(PetscOptionsInt("-im_rms_stall_window", "Consecutive iterations below -im_rms_rtol required to declare an RMS plateau",
                             "im.csem", imParams->rmsStallWindow, &imParams->rmsStallWindow, NULL));
-  PetscCall(PetscOptionsReal("-im_diag_weight", "Self-weight in the gradient smoother", "im.csem", imParams->diagGradientWeight,
-                             &imParams->diagGradientWeight, NULL));
+  PetscCall(PetscOptionsInt("-im_precond_probes", "Probes of the Gauss-Newton diagonal that preconditions L-BFGS (0 = no preconditioner)",
+                            "im.csem", imParams->precondProbes, &imParams->precondProbes, NULL));
+  PetscCall(PetscOptionsReal("-im_precond_power", "Exponent p of the L-BFGS initial inverse Hessian (D + 2 lambda / N)^-p", "im.csem",
+                             imParams->precondPower, &imParams->precondPower, NULL));
+  PetscCall(PetscOptionsInt("-im_precond_refresh", "L-BFGS iterations between estimates of the diagonal (0 = once)", "im.csem",
+                            imParams->precondRefresh, &imParams->precondRefresh, NULL));
   PetscCall(PetscOptionsIntArray(
       "-im_fixed_materials",
       "Comma-separated list of material IDs excluded from gradient smoothing (CLI overrides bundle /im_meta/fixed_materials)", "im.csem",
       imParams->fixedMaterials, &imParams->numFixedMaterials, &imParams->fixedMaterialsFromCli));
+  PetscCall(PetscOptionsString("-im_restart",
+                               "Start from /log_perturbation of a previous inversion output with the same bundle and -im_anisotropy",
+                               "im.csem", imParams->restartFile, imParams->restartFile, sizeof(imParams->restartFile), NULL));
   PetscCall(PetscOptionsInt("-im_snapshot_interval", "Write VTU snapshot every N accepted L-BFGS steps, plus the last one (0 = disabled)",
                             "im.csem", imParams->snapshotInterval, &imParams->snapshotInterval, NULL));
   {
-    /* Observed-data abstraction: source schema + file. */
+    /* Observed-data mode and file */
     const char *obsModes[] = {"external", "fm_native"};
     PetscInt    obsModeIdx = (PetscInt)imParams->observedMode;
     PetscCall(
@@ -452,10 +576,42 @@ PetscErrorCode readImParams(ImParams *imParams) {
                                     imParams->checkSteps, &n, &set));
     if (set) imParams->numCheckSteps = n;
   }
+  PetscCall(PetscOptionsBool("-im_jacobian",
+                             "Compute the Jacobian of the data at the starting (or -im_restart) model and its sensitivity, and stop",
+                             "im.csem", imParams->jacobian, &imParams->jacobian, NULL));
+  PetscCall(PetscOptionsBool("-im_jacobian_check",
+                             "Compare the Jacobian with the adjoint gradient and J v with central differences (-im_gradient_check_eps)",
+                             "im.csem", imParams->jacobianCheck, &imParams->jacobianCheck, NULL));
+  PetscCall(PetscOptionsBool("-im_jacobian_write", "Write the Jacobian to the output file", "im.csem", imParams->jacobianWrite,
+                             &imParams->jacobianWrite, NULL));
+  PetscCall(PetscOptionsInt("-im_jacobian_batch", "Adjoint right-hand sides per solve of the Jacobian", "im.csem", imParams->jacobianBatch,
+                            &imParams->jacobianBatch, NULL));
+  PetscCall(PetscOptionsReal("-im_jacobian_memory", "Memory limit of the Jacobian per rank (GiB)", "im.csem", imParams->jacobianMemory,
+                             &imParams->jacobianMemory, NULL));
+  PetscCall(PetscOptionsBool("-im_posterior", "Linearized posterior of the regularized problem from the Jacobian", "im.csem",
+                             imParams->posterior, &imParams->posterior, NULL));
+  PetscCall(PetscOptionsBool("-im_posterior_check", "Compare the posterior with the dense eigendecomposition", "im.csem",
+                             imParams->posteriorCheck, &imParams->posteriorCheck, NULL));
+  PetscCall(PetscOptionsInt("-im_posterior_rank", "Most eigenpairs of the posterior (0: the most that fit -im_jacobian_memory)", "im.csem",
+                            imParams->posteriorRank, &imParams->posteriorRank, NULL));
+  PetscCall(PetscOptionsReal("-im_posterior_tol", "Eigenvalue below which the eigendecomposition of the posterior stops", "im.csem",
+                             imParams->posteriorTol, &imParams->posteriorTol, NULL));
+  PetscCall(PetscOptionsInt("-im_posterior_modes", "Leading eigenvectors of the posterior written", "im.csem", imParams->posteriorModes,
+                            &imParams->posteriorModes, NULL));
+  {
+    PetscInt  n   = 3 * IM_MAX_PSF_POINTS;
+    PetscBool set = PETSC_FALSE;
+    PetscCall(PetscOptionsRealArray("-im_posterior_psf", "Points x,y,z of the point-spread functions (comma-separated)", "im.csem",
+                                    imParams->psfPoints, &n, &set));
+    if (set) {
+      PetscCheck(n % 3 == 0, PETSC_COMM_WORLD, PETSC_ERR_ARG_SIZ, "-im_posterior_psf needs x,y,z per point (got %" PetscInt_FMT " values)",
+                 n);
+      imParams->numPsfPoints = n / 3;
+    }
+  }
   PetscOptionsEnd();
 
-  /* A -help run has now printed the inversion option group; skip validation and the parameter summary. The caller
-   * (runCsemInverse) exits right after parsing. */
+  /* -help: skip the validation and the parameter summary */
   {
     PetscBool helpRequested = PETSC_FALSE;
     PetscCall(PetscOptionsHasHelp(NULL, &helpRequested));
@@ -465,24 +621,50 @@ PetscErrorCode readImParams(ImParams *imParams) {
   }
 
   if (!imParams->fixedMaterialsFromCli) imParams->numFixedMaterials = 0;
+  PetscCheck(!imParams->gradientCheck || imParams->restartFile[0] == '\0', PETSC_COMM_WORLD, PETSC_ERR_ARG_INCOMP,
+             "-im_restart and -im_gradient_check are exclusive");
+  PetscCheck(!imParams->gradientCheck || !imParams->jacobian, PETSC_COMM_WORLD, PETSC_ERR_ARG_INCOMP,
+             "-im_jacobian and -im_gradient_check are exclusive");
+  PetscCheck(imParams->jacobian || (!imParams->jacobianCheck && !imParams->jacobianWrite), PETSC_COMM_WORLD, PETSC_ERR_ARG_INCOMP,
+             "-im_jacobian_check and -im_jacobian_write need -im_jacobian");
+  PetscCheck(imParams->jacobianBatch >= 1 && imParams->jacobianMemory > 0.0, PETSC_COMM_WORLD, PETSC_ERR_ARG_OUTOFRANGE,
+             "-im_jacobian_batch must be >= 1 and -im_jacobian_memory > 0");
+  PetscCheck(imParams->jacobian ||
+                 (!imParams->posterior && !imParams->posteriorCheck && imParams->posteriorModes == 0 && imParams->numPsfPoints == 0),
+             PETSC_COMM_WORLD, PETSC_ERR_ARG_INCOMP, "-im_posterior needs -im_jacobian");
+  PetscCheck(imParams->posterior || (!imParams->posteriorCheck && imParams->posteriorModes == 0 && imParams->numPsfPoints == 0),
+             PETSC_COMM_WORLD, PETSC_ERR_ARG_INCOMP, "-im_posterior_check, -im_posterior_modes and -im_posterior_psf need -im_posterior");
+  PetscCheck(!imParams->posterior || imParams->lambda > 0.0, PETSC_COMM_WORLD, PETSC_ERR_ARG_INCOMP,
+             "-im_posterior needs -im_lambda > 0 (the prior of the regularized problem)");
+  PetscCheck(imParams->posteriorRank >= 0 && imParams->posteriorTol > 0.0 && imParams->posteriorModes >= 0 &&
+                 (imParams->posteriorRank == 0 || imParams->posteriorModes <= imParams->posteriorRank),
+             PETSC_COMM_WORLD, PETSC_ERR_ARG_OUTOFRANGE,
+             "-im_posterior_rank must be >= 0, -im_posterior_tol > 0 and 0 <= -im_posterior_modes <= -im_posterior_rank");
+  PetscCheck(imParams->huber >= 0.0, PETSC_COMM_WORLD, PETSC_ERR_ARG_OUTOFRANGE, "-im_huber must be >= 0 (got %g)",
+             (double)imParams->huber);
+  PetscCheck(imParams->lambdaAnisotropy >= 0.0, PETSC_COMM_WORLD, PETSC_ERR_ARG_OUTOFRANGE, "-im_lambda_anisotropy must be >= 0 (got %g)",
+             (double)imParams->lambdaAnisotropy);
+  PetscCheck(imParams->lambdaAnisotropy == 0.0 || imParams->anisotropy == IM_VTI, PETSC_COMM_WORLD, PETSC_ERR_ARG_INCOMP,
+             "-im_lambda_anisotropy needs -im_anisotropy vti");
+  PetscCheck(imParams->precondProbes >= 0 && imParams->precondRefresh >= 0, PETSC_COMM_WORLD, PETSC_ERR_ARG_OUTOFRANGE,
+             "-im_precond_probes and -im_precond_refresh must be >= 0");
+  PetscCheck(imParams->precondPower > 0.0 && imParams->precondPower <= 1.0, PETSC_COMM_WORLD, PETSC_ERR_ARG_OUTOFRANGE,
+             "-im_precond_power must be in (0, 1] (got %g)", (double)imParams->precondPower);
+  PetscCheck(imParams->precondProbes == 0 || imParams->lambda > 0.0, PETSC_COMM_WORLD, PETSC_ERR_ARG_INCOMP,
+             "-im_precond_probes needs -im_lambda > 0");
 
-  /* fm-native observed data lives in a forward responses file, not the bundle, so a path is mandatory in that mode. */
   PetscCheck(imParams->observedMode != OBS_FM_NATIVE || imParams->observedFile[0] != '\0', PETSC_COMM_WORLD, PETSC_ERR_ARG_NULL,
              "-im_observed_mode fm_native requires -im_observed_file (path to the fm.csem responses HDF5).");
 
-  /* numFreqs/imSources are populated later by setupInversionSources (from the unified bundle's /sources group). */
-  imParams->numFreqs = 0;
+  /* Set by setupInversionSources */
+  imParams->numFreqs  = 0;
+  imParams->imSources = NULL;
 
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
 /**
  * @brief Loads inversion metadata overrides from the HDF5 bundle.
- *
- * This function reads optional inversion-related metadata from the
- * unified PETGEM input file and applies it to the inversion parameter
- * structure. It complements readImParams() by filling values
- * that are defined at the case level rather than the CLI.
  *
  * The following fields may be updated from the bundle:
  *   - error_level attribute of /observed → imParams->errorLevel
@@ -504,10 +686,6 @@ PetscErrorCode loadInversionMetaFromBundle(const char *bundleFile, ImParams *imP
   const char *errLevelOrigin  = imParams->errorLevelFromCli ? "CLI" : "default";
   const char *fixedMatsOrigin = imParams->fixedMaterialsFromCli ? "CLI" : "default";
 
-  /* Open the bundle through the PETSc viewer. PetscViewerHDF5HasAttribute /
-   * HasObject internally silence the underlying H5E error stack while probing
-   * for optional entries, so missing entries return cleanly via the `has`
-   * flag without any manual H5Eset_auto2 handling. */
   PetscViewer viewer;
   PetscCall(PetscViewerHDF5Open(comm, bundleFile, FILE_MODE_READ, &viewer));
 
@@ -521,11 +699,7 @@ PetscErrorCode loadInversionMetaFromBundle(const char *bundleFile, ImParams *imP
     }
   }
 
-  /* /im_meta/fixed_materials (optional, int32 array written by the Python
-   * preprocess). Presence is probed with PetscViewerHDF5HasDataset; the read
-   * itself stays on the raw H5D path because the dataset is stored as int32
-   * while PetscInt may be 64-bit under --with-64-bit-indices, requiring an
-   * explicit per-element widen. */
+  /* /im_meta/fixed_materials (optional, int32): read with the H5D API and converted to PetscInt */
   if (!imParams->fixedMaterialsFromCli) {
     PetscBool hasObj = PETSC_FALSE;
     PetscCall(PetscViewerHDF5HasDataset(viewer, "/im_meta/fixed_materials", &hasObj));
@@ -569,83 +743,96 @@ PetscErrorCode loadInversionMetaFromBundle(const char *bundleFile, ImParams *imP
 /**
  * @brief Loads inversion sources from the unified PETGEM HDF5 bundle.
  *
- * This function reads the /sources group from the input bundle and
- * constructs the inversion source list used by the optimization layer.
- * Each entry corresponds to one frequency-dipole configuration, with
- * shared structure between forward and inverse problems.
- *
- * The data is stored as PETSc Vecs, so loading is performed using
- * PetscViewerHDF5 + VecLoad to preserve correct scalar-type handling.
- *
- * The function populates:
- *   - imParams->imSources[] (per-frequency dipole definitions)
- *   - imParams->numFreqs     (number of loaded entries)
- *
- * A hard limit (IM_MAX_FREQUENCIES) is enforced to prevent oversized
- * inversion problems.
+ * Rows with the same frequency and transmitter id form one entry.
  */
 PetscErrorCode setupInversionSources(const char *bundleFile, ImParams *imParams) {
   PetscFunctionBeginUser;
 
-  PetscInt   count;
-  PetscReal *rows;
+  PetscInt   count, numEntries = 0, *entry;
+  PetscReal *rows, *entryRows;
 
   PetscCheck(bundleFile && bundleFile[0] != '\0', PETSC_COMM_WORLD, PETSC_ERR_ARG_NULL, "setupInversionSources: bundleFile is empty.");
 
-  /* Same /sources group as the forward kernel, one entry per (frequency, dipole) */
+  /* Same /sources group as the forward kernel, one row per (frequency, record) */
   PetscCall(loadSourceRows(bundleFile, &count, &rows));
-  PetscCheck(count <= IM_MAX_FREQUENCIES, PETSC_COMM_WORLD, PETSC_ERR_SUP,
-             "Too many inversion sources (%" PetscInt_FMT " > max %d); "
-             "bump IM_MAX_FREQUENCIES in include/constants.h to raise the cap",
-             count, IM_MAX_FREQUENCIES);
-
+  PetscCall(PetscMalloc2(count, &entry, count * CSEM_SRC_NUM_COLUMNS, &entryRows));
+  PetscCall(PetscCalloc1(count, &imParams->imSources));
   for (PetscInt i = 0; i < count; i++) {
-    const PetscReal *r       = &rows[i * CSEM_SRC_NUM_COLUMNS];
-    ImCsemSource    *src     = &imParams->imSources[i];
-    src->freq                = r[CSEM_SRC_FREQ];
-    src->dipole.position[0]  = r[CSEM_SRC_X];
-    src->dipole.position[1]  = r[CSEM_SRC_Y];
-    src->dipole.position[2]  = r[CSEM_SRC_Z];
-    src->dipole.current      = r[CSEM_SRC_CURRENT];
-    src->dipole.length       = r[CSEM_SRC_LENGTH];
-    src->dipole.dipAngle     = r[CSEM_SRC_DIP];
-    src->dipole.azimuthAngle = r[CSEM_SRC_AZIMUTH];
+    const PetscReal *r  = &rows[i * CSEM_SRC_NUM_COLUMNS];
+    const PetscInt   tx = (PetscInt)PetscFloorReal(r[CSEM_SRC_TRANSMITTER] + 0.5);
+
+    PetscCheck(r[CSEM_SRC_FREQ] > 0.0, PETSC_COMM_WORLD, PETSC_ERR_FILE_UNEXPECTED,
+               "%s: /sources/freq[%" PetscInt_FMT "] is missing or not positive", bundleFile, i);
+    entry[i] = -1;
+    for (PetscInt e = 0; e < numEntries; e++)
+      if (imParams->imSources[e].freq == r[CSEM_SRC_FREQ] && imParams->imSources[e].transmitter == tx) entry[i] = e;
+    if (entry[i] < 0) {
+      imParams->imSources[numEntries].freq        = r[CSEM_SRC_FREQ];
+      imParams->imSources[numEntries].transmitter = tx;
+      entry[i]                                    = numEntries++;
+    }
   }
+
+  for (PetscInt e = 0; e < numEntries; e++) {
+    PetscInt n = 0;
+    for (PetscInt i = 0; i < count; i++) {
+      if (entry[i] != e) continue;
+      PetscCall(PetscArraycpy(&entryRows[n * CSEM_SRC_NUM_COLUMNS], &rows[i * CSEM_SRC_NUM_COLUMNS], CSEM_SRC_NUM_COLUMNS));
+      entryRows[n * CSEM_SRC_NUM_COLUMNS + CSEM_SRC_TRANSMITTER] = 0.0;
+      n++;
+    }
+    PetscCall(createCsemSourceSet(bundleFile, n, entryRows, &imParams->imSources[e].set));
+  }
+  PetscCall(PetscFree2(entry, entryRows));
   PetscCall(PetscFree(rows));
 
-  imParams->numFreqs = count;
+  imParams->numFreqs = numEntries;
 
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
 /**
- * @brief Prints the "Inversion sources" and "Inversion parameters" sections.
+ * @brief Frees the source records of the inversion entries.
+ */
+PetscErrorCode destroyInversionSources(ImParams *imParams) {
+  PetscFunctionBeginUser;
+  for (PetscInt e = 0; e < imParams->numFreqs; e++) PetscCall(destroyCsemSourceSet(&imParams->imSources[e].set));
+  PetscCall(PetscFree(imParams->imSources));
+  imParams->numFreqs = 0;
+  PetscFunctionReturn(PETSC_SUCCESS);
+}
+
+/**
+ * @brief Prints the "CSEM sources" and "Inversion parameters" sections.
  *
- * When every entry shares one dipole the dipole is printed once followed by
- * the list of frequencies; otherwise one table row is printed per entry. The
- * parameters section lists the L-BFGS settings, the active stopping criteria,
- * the data error level, the fixed materials, the smoother self-weight and the
- * snapshot interval.
+ * When every entry holds the same single record, the list of frequencies and
+ * one source-table row; otherwise one table row per entry (frequency and the
+ * source-table row of its transmitter). The parameters
+ * section (logInversionParameters) gets the data components and the error
+ * level.
  */
 PetscErrorCode logInversionSummary(const ImParams *imParams) {
   PetscFunctionBeginUser;
 
   MPI_Comm          comm   = PETSC_COMM_WORLD;
-  const CsemSource *s0     = &imParams->imSources[0].dipole;
+  const CsemSource *s0     = &imParams->imSources[0].set.sourceArray[0];
   PetscBool         shared = PETSC_TRUE;
-  char              line[1024];
+  PetscInt          numTx  = 0;
+  char              line[1024], error[128];
 
-  for (PetscInt i = 1; i < imParams->numFreqs; i++) {
-    const CsemSource *s = &imParams->imSources[i].dipole;
-    if (s->position[0] != s0->position[0] || s->position[1] != s0->position[1] || s->position[2] != s0->position[2] ||
-        s->current != s0->current || s->length != s0->length || s->dipAngle != s0->dipAngle || s->azimuthAngle != s0->azimuthAngle) {
+  for (PetscInt i = 0; i < imParams->numFreqs; i++) {
+    const CsemSourceSet *set = &imParams->imSources[i].set;
+    const CsemSource    *s   = &set->sourceArray[0];
+    numTx                    = PetscMax(numTx, imParams->imSources[i].transmitter + 1);
+    if (csemNumDipoles(set) != 1 || s->type != s0->type || s->position[0] != s0->position[0] || s->position[1] != s0->position[1] ||
+        s->position[2] != s0->position[2] || s->current != s0->current || s->length != s0->length || s->dipAngle != s0->dipAngle ||
+        s->azimuthAngle != s0->azimuthAngle)
       shared = PETSC_FALSE;
-      break;
-    }
   }
 
-  PetscCall(logSection(comm, "Inversion sources"));
+  PetscCall(logSection(comm, "CSEM sources"));
   PetscCall(logKvInt(comm, "Number of entries", imParams->numFreqs));
+  PetscCall(logKvInt(comm, "Number of sources", shared ? 1 : numTx));
   if (shared) {
     line[0] = '\0';
     for (PetscInt i = 0; i < imParams->numFreqs; i++) {
@@ -653,28 +840,47 @@ PetscErrorCode logInversionSummary(const ImParams *imParams) {
       PetscCall(PetscStrlcat(line, formatReal(imParams->imSources[i].freq), sizeof(line)));
     }
     PetscCall(logKvStr(comm, "Frequencies (Hz)", line));
-    PetscCall(logKvf(comm, "Position (m)", "(%s, %s, %s)", formatReal(s0->position[0]), formatReal(s0->position[1]),
-                     formatReal(s0->position[2])));
-    PetscCall(logKvReal(comm, "Current (A)", s0->current));
-    PetscCall(logKvReal(comm, "Length (m)", s0->length));
-    PetscCall(logKvf(comm, "Dip / azimuth (deg)", "%s / %s", formatReal(s0->dipAngle), formatReal(s0->azimuthAngle)));
+    PetscCall(logCsemSourceTableHeader(comm, ""));
+    PetscCall(logCsemSourceTableRow(comm, "", &imParams->imSources[0].set, 0, 1));
   } else {
-    PetscCall(PetscPrintf(comm, "     %-5s %10s  %-28s %8s %8s %8s %8s\n", "Entry", "Freq (Hz)", "Position (m)", "I (A)", "L (m)", "Dip",
-                          "Azimuth"));
+    PetscCall(PetscSNPrintf(line, sizeof(line), "%5s %10s  ", "Entry", "Freq (Hz)"));
+    PetscCall(logCsemSourceTableHeader(comm, line));
     for (PetscInt i = 0; i < imParams->numFreqs; i++) {
-      const CsemSource *s = &imParams->imSources[i].dipole;
-      char              pos[40];
-      PetscCall(PetscSNPrintf(pos, sizeof(pos), "(%s, %s, %s)", formatReal(s->position[0]), formatReal(s->position[1]),
-                              formatReal(s->position[2])));
-      PetscCall(PetscPrintf(comm, "     %5" PetscInt_FMT " %10s  %-28s %8s %8s %8s %8s\n", i + 1, formatReal(imParams->imSources[i].freq),
-                            pos, formatReal(s->current), formatReal(s->length), formatReal(s->dipAngle), formatReal(s->azimuthAngle)));
+      PetscCall(PetscSNPrintf(line, sizeof(line), "%5" PetscInt_FMT " %10s  ", i + 1, formatCompactReal(imParams->imSources[i].freq)));
+      PetscCall(logCsemSourceTableRow(comm, line, &imParams->imSources[i].set, 0, imParams->imSources[i].transmitter + 1));
     }
   }
+
+  line[0] = '\0';
+  for (PetscInt i = 0; i < imParams->numComponents; i++) {
+    if (i > 0) PetscCall(PetscStrlcat(line, ", ", sizeof(line)));
+    PetscCall(PetscStrlcat(line, imDataComponentNames[imParams->components[i]], sizeof(line)));
+  }
+  PetscCall(PetscSNPrintf(error, sizeof(error), "%s (from %s)", formatReal(imParams->errorLevel), imParams->errorLevelOrigin));
+  PetscCall(logInversionParameters(imParams, line, "Error level", error));
+
+  PetscFunctionReturn(PETSC_SUCCESS);
+}
+
+/**
+ * @brief Prints the "Inversion parameters" section of the run report.
+ */
+PetscErrorCode logInversionParameters(const ImParams *imParams, const char *components, const char *errorKey, const char *errorValue) {
+  PetscFunctionBeginUser;
+
+  MPI_Comm comm = PETSC_COMM_WORLD;
+  char     line[1024];
 
   PetscCall(logSection(comm, "Inversion parameters"));
   PetscCall(logKvInt(comm, "Max iterations", imParams->maxIter));
   PetscCall(logKvInt(comm, "L-BFGS memory (M)", imParams->lbfgsMemory));
   PetscCall(logKvReal(comm, "Tikhonov lambda", imParams->lambda));
+  if (imParams->anisotropy == IM_VTI) {
+    PetscCall(logKvStr(comm, "Model", "log(rho_h), log(rho_v) per cell (VTI)"));
+    PetscCall(logKvReal(comm, "Anisotropy lambda_a", imParams->lambdaAnisotropy));
+  } else {
+    PetscCall(logKvStr(comm, "Model", "log(rho) per cell (isotropic)"));
+  }
   if (imParams->rmsTol > 0.0) {
     PetscCall(logKvf(comm, "Stop: RMS target", "RMS <= %s", formatCompactReal(imParams->rmsTol)));
   } else {
@@ -687,13 +893,28 @@ PetscErrorCode logInversionSummary(const ImParams *imParams) {
     PetscCall(logKvStr(comm, "Stop: RMS plateau", "disabled"));
   }
   PetscCall(logKvf(comm, "Stop: gradient", "|g|/|x| <= %s", formatCompactReal(imParams->gtol)));
-  line[0] = '\0';
-  for (PetscInt i = 0; i < imParams->numComponents; i++) {
-    if (i > 0) PetscCall(PetscStrlcat(line, ", ", sizeof(line)));
-    PetscCall(PetscStrlcat(line, imDataComponentNames[imParams->components[i]], sizeof(line)));
+  if (imParams->precondProbes > 0) {
+    char when[64];
+    if (imParams->precondRefresh > 0)
+      PetscCall(PetscSNPrintf(when, sizeof(when), "every %" PetscInt_FMT " iterations", imParams->precondRefresh));
+    else
+      PetscCall(PetscStrncpy(when, "starting model", sizeof(when)));
+    if (imParams->anisotropy == IM_VTI)
+      PetscCall(logKvf(comm, "L-BFGS H0", "(B + 2 (lambda I + lambda_a A)/N)^-%s per cell, B from %" PetscInt_FMT " probes, %s",
+                       formatCompactReal(imParams->precondPower), imParams->precondProbes, when));
+    else
+      PetscCall(logKvf(comm, "L-BFGS H0", "(D + 2 lambda/N)^-%s, D from %" PetscInt_FMT " probes, %s",
+                       formatCompactReal(imParams->precondPower), imParams->precondProbes, when));
+  } else {
+    PetscCall(logKvStr(comm, "L-BFGS H0", "gamma I"));
   }
-  PetscCall(logKvStr(comm, "Data components", line));
-  PetscCall(logKvf(comm, "Error level", "%s (from %s)", formatReal(imParams->errorLevel), imParams->errorLevelOrigin));
+  PetscCall(logKvStr(comm, "Data components", components));
+  PetscCall(logKvStr(comm, errorKey, errorValue));
+  if (imParams->huber > 0.0) {
+    PetscCall(logKvf(comm, "Data misfit", "Huber, threshold %s data errors", formatCompactReal(imParams->huber)));
+  } else {
+    PetscCall(logKvStr(comm, "Data misfit", "L2"));
+  }
 
   line[0] = '\0';
   for (PetscInt i = 0; i < imParams->numFixedMaterials; i++) {
@@ -703,14 +924,80 @@ PetscErrorCode logInversionSummary(const ImParams *imParams) {
   }
   if (imParams->numFixedMaterials == 0) PetscCall(PetscStrncpy(line, "none", sizeof(line)));
   PetscCall(logKvf(comm, "Fixed materials", "%s (from %s)", line, imParams->fixedMaterialsOrigin));
-  PetscCall(logKvReal(comm, "Smoother self-weight", imParams->diagGradientWeight));
-  if (imParams->snapshotInterval > 0) {
-    PetscCall(logKvf(comm, "VTU snapshot", "every %s accepted L-BFGS step(s)", formatGroupedInt(imParams->snapshotInterval)));
-  } else {
-    PetscCall(logKvStr(comm, "VTU snapshot", "disabled"));
-  }
+  if (imParams->restartFile[0] != '\0') PetscCall(logKvStr(comm, "Starting model", imParams->restartFile));
   if (imParams->gradientCheck) PetscCall(logKvStr(comm, "Gradient check", "on (no inversion)"));
+  if (imParams->jacobian)
+    PetscCall(logKvf(comm, "Jacobian", "on (no inversion)%s%s", imParams->jacobianCheck ? ", check" : "",
+                     imParams->jacobianWrite ? ", written" : ""));
+  if (imParams->posterior && imParams->posteriorRank > 0)
+    PetscCall(logKvf(comm, "Posterior", "rank <= %" PetscInt_FMT ", tol %s%s", imParams->posteriorRank,
+                     formatCompactReal(imParams->posteriorTol), imParams->posteriorCheck ? ", check" : ""));
+  else if (imParams->posterior)
+    PetscCall(logKvf(comm, "Posterior", "rank <= memory limit, tol %s%s", formatCompactReal(imParams->posteriorTol),
+                     imParams->posteriorCheck ? ", check" : ""));
 
+  PetscFunctionReturn(PETSC_SUCCESS);
+}
+
+/**
+ * @brief Reads the /observed dataset name of numFreqs x numReceivers when it
+ *        exists.
+ *
+ * Rank 0 opens the file and reads the dataset with the {r, i} compound type
+ * (complex) or as float64 (real); the existence flag and the values are
+ * broadcast.
+ */
+PetscErrorCode readObservedDataset(const char *file, const char *name, PetscInt numFreqs, PetscInt numReceivers, PetscBool isComplex,
+                                   void *values, PetscBool *found) {
+  PetscFunctionBeginUser;
+  MPI_Comm    comm = PETSC_COMM_WORLD;
+  PetscMPIInt rank, exists = 0;
+  char        path[64];
+
+  PetscCall(PetscSNPrintf(path, sizeof(path), "/observed/%s", name));
+  PetscCallMPI(MPI_Comm_rank(comm, &rank));
+  if (rank == 0) {
+    hid_t fileId = H5Fopen(file, H5F_ACC_RDONLY, H5P_DEFAULT);
+
+    PetscCheck(fileId >= 0, PETSC_COMM_SELF, PETSC_ERR_FILE_OPEN, "Cannot open %s", file);
+    exists = (H5Lexists(fileId, "/observed", H5P_DEFAULT) > 0 && H5Lexists(fileId, path, H5P_DEFAULT) > 0) ? 1 : 0;
+    if (exists) {
+      hid_t   dset, space, memType;
+      hsize_t dims[2] = {0, 0};
+      herr_t  status;
+
+      dset = H5Dopen2(fileId, path, H5P_DEFAULT);
+      PetscCheck(dset >= 0, PETSC_COMM_SELF, PETSC_ERR_FILE_READ, "Cannot open %s in %s", path, file);
+      space = H5Dget_space(dset);
+      PetscCheck(H5Sget_simple_extent_ndims(space) == 2, PETSC_COMM_SELF, PETSC_ERR_FILE_READ, "%s must be 2D", path);
+      H5Sget_simple_extent_dims(space, dims, NULL);
+      H5Sclose(space);
+      PetscCheck((PetscInt)dims[0] == numFreqs && (PetscInt)dims[1] == numReceivers, PETSC_COMM_SELF, PETSC_ERR_FILE_READ,
+                 "%s shape [%llu x %llu] != expected [%" PetscInt_FMT " x %" PetscInt_FMT "]", path, (unsigned long long)dims[0],
+                 (unsigned long long)dims[1], numFreqs, numReceivers);
+
+      if (isComplex) {
+        memType = H5Tcreate(H5T_COMPOUND, sizeof(PetscScalar));
+        H5Tinsert(memType, "r", 0, H5T_NATIVE_DOUBLE);
+        H5Tinsert(memType, "i", sizeof(double), H5T_NATIVE_DOUBLE);
+      } else {
+        memType = H5Tcopy(H5T_NATIVE_DOUBLE);
+      }
+      status = H5Dread(dset, memType, H5S_ALL, H5S_ALL, H5P_DEFAULT, values);
+      H5Tclose(memType);
+      H5Dclose(dset);
+      PetscCheck(status >= 0, PETSC_COMM_SELF, PETSC_ERR_FILE_READ, "Cannot read %s from %s", path, file);
+    }
+    H5Fclose(fileId);
+  }
+  PetscCallMPI(MPI_Bcast(&exists, 1, MPI_INT, 0, comm));
+  *found = exists ? PETSC_TRUE : PETSC_FALSE;
+  if (exists) {
+    if (isComplex)
+      PetscCallMPI(MPI_Bcast(values, (PetscMPIInt)(numFreqs * numReceivers), MPIU_SCALAR, 0, comm));
+    else
+      PetscCallMPI(MPI_Bcast(values, (PetscMPIInt)(numFreqs * numReceivers), MPIU_REAL, 0, comm));
+  }
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
@@ -722,7 +1009,6 @@ PetscErrorCode loadObservedDataset(const ImParams *imParams, PetscInt numReceive
   PetscFunctionBeginUser;
   MPI_Comm        comm  = PETSC_COMM_WORLD;
   const char     *file  = (imParams->observedFile[0] != '\0') ? imParams->observedFile : imParams->common.inputFile;
-  const char     *where = (strcmp(file, imParams->common.inputFile) == 0) ? "input bundle" : file;
   const PetscBool fm    = (PetscBool)(imParams->observedMode == OBS_FM_NATIVE);
   const PetscInt  block = imParams->numFreqs * numReceivers;
   char            line[256];
@@ -742,47 +1028,91 @@ PetscErrorCode loadObservedDataset(const ImParams *imParams, PetscInt numReceive
   }
 
   PetscCall(logSection(comm, "Observed data"));
-  PetscCall(logKvStr(comm, "Dataset", line));
-  PetscCall(logKvStr(comm, "File", where));
-  PetscCall(logKvInt(comm, "Frequencies", imParams->numFreqs));
-  PetscCall(logKvInt(comm, "Receivers", numReceivers));
+  PetscCall(logKvStr(comm, "Datasets", line));
+  PetscCall(logKvInt(comm, "Number of receivers", numReceivers));
+  PetscFunctionReturn(PETSC_SUCCESS);
+}
+
+/**
+ * @brief Writes predicted_<component>, data_components and rms_predicted.
+ *
+ * The values are owned by rank 0; the block size gives the (numFreqs, numReceivers) shape.
+ *
+ * @param[in] viewer        HDF5 viewer.
+ * @param[in] comm          Communicator.
+ * @param[in] imParams      Inversion parameters (numFreqs).
+ * @param[in] problem       Inversion problem (component names).
+ * @param[in] dPre          Predicted data, component-major numComponents x numFreqs x numReceivers (rank 0).
+ * @param[in] numReceivers  Number of receivers.
+ * @param[in] rmsPre        Data RMS of dPre.
+ *
+ * @return PetscErrorCode PETSC_SUCCESS on success,
+ *         or a PETSc error code otherwise.
+ */
+static PetscErrorCode writePredictedData(PetscViewer viewer, MPI_Comm comm, const ImParams *imParams, const InversionProblem *problem,
+                                         const PetscScalar *dPre, PetscInt numReceivers, PetscReal rmsPre) {
+  PetscFunctionBeginUser;
+  PetscMPIInt    rank;
+  const PetscInt n = imParams->numFreqs * numReceivers;
+  char           components[256];
+
+  PetscCallMPI(MPI_Comm_rank(comm, &rank));
+  components[0] = '\0';
+  for (PetscInt i = 0; i < problem->data.numComponents; i++) {
+    const char *comp = problem->data.componentNames[i];
+    char        name[32];
+    Vec         preVec;
+
+    PetscCall(PetscSNPrintf(name, sizeof(name), "predicted_%s", comp));
+    PetscCall(VecCreate(comm, &preVec));
+    PetscCall(VecSetSizes(preVec, (rank == 0) ? n : 0, n));
+    PetscCall(VecSetBlockSize(preVec, numReceivers));
+    PetscCall(VecSetType(preVec, VECMPI));
+    PetscCall(PetscObjectSetName((PetscObject)preVec, name));
+    if (rank == 0) {
+      PetscScalar *p;
+      PetscCall(VecGetArray(preVec, &p));
+      PetscCall(PetscArraycpy(p, &dPre[i * n], n));
+      PetscCall(VecRestoreArray(preVec, &p));
+    }
+    PetscCall(VecView(preVec, viewer));
+    PetscCall(VecDestroy(&preVec));
+    PetscCall(PetscStrlcat(components, (i == 0) ? "" : ",", sizeof(components)));
+    PetscCall(PetscStrlcat(components, comp, sizeof(components)));
+  }
+  PetscCall(PetscViewerHDF5WriteAttribute(viewer, NULL, "data_components", PETSC_STRING, components));
+  PetscCall(PetscViewerHDF5WriteAttribute(viewer, NULL, "rms_predicted", PETSC_REAL, &rmsPre));
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
 /**
  * @brief Writes final inversion results to an HDF5 file.
  *
- * This function exports the inverted conductivity model and the
- * log-perturbation field to an HDF5 file, along with metadata
- * describing the inversion run (convergence, regularization,
- * and configuration parameters).
- *
  * The output file is:
  *   {output_dir}/{output_filename}.h5
  *
  * The following datasets are written:
  *   - conductivity      : global conductivity model (3 components/cell)
- *   - log_perturbation  : inverted model parameter vector
+ *   - log_perturbation  : inverted model parameter vector (2 values per cell with -im_anisotropy vti)
+ *   - hessian_diagonal  : Gauss-Newton diagonal of the L-BFGS preconditioner (with -im_precond_probes)
  *   - rms_history       : RMS misfit per objective-gradient evaluation (optional)
- *   - grad_norm_history : ||g|| per accepted L-BFGS iteration, initial model first
+ *   - grad_norm_history : ||g|| per accepted L-BFGS iteration, starting model first
  *   - predicted_<comp>  : each fitted component of the recovered model, numFreqs x numReceivers
  *
- * Additional attributes store provenance and inversion metadata, including
- * PETGEM version, the stopping reason, and BOTH iteration counters: attribute
- * num_iterations is the accepted-L-BFGS-step count, num_objgrad_evaluations is
- * the number of objective-gradient evaluations, which is what rms_history is
- * indexed by. They differ by the rejected line-search trials, so consumers must
- * not use one where the other is meant.
+ * The root attributes store the provenance, the inversion parameters, the
+ * stopping reason, num_iterations (accepted L-BFGS steps) and
+ * num_objgrad_evaluations (length of rms_history).
  */
-PetscErrorCode writeInversionResults(const ImParams *imParams, DM dmConductivity, Vec conductivity, Vec X, const PetscReal *allRms,
-                                     PetscInt numIters, PetscInt numEvals, const char *reasonStr, const PetscReal *gradNorms,
-                                     PetscInt numGradNorms, const PetscScalar *dPre, PetscInt numReceivers, PetscReal rmsPre) {
+PetscErrorCode writeInversionResults(const ImParams *imParams, const InversionProblem *problem, DM dmConductivity, Vec conductivity, Vec X,
+                                     IS cellIndex, const PetscReal *allRms, PetscInt numIters, PetscInt numEvals, const char *reasonStr,
+                                     const PetscReal *gradNorms, PetscInt numGradNorms, const PetscScalar *dPre, PetscInt numReceivers,
+                                     PetscReal rmsPre, Vec hessDiag) {
   PetscFunctionBeginUser;
+  traceBeginOperation(TRACE_OP_HDF5_WRITE);
 
   MPI_Comm comm = PetscObjectComm((PetscObject)dmConductivity);
 
-  /* Output path: composed by the shared builder from the parameters already
-   * parsed by readPetgemParams. */
+  /* Output path */
   char outFile[PETSC_MAX_PATH_LEN];
   PetscCall(buildOutputPath(&imParams->common, ".h5", outFile, sizeof(outFile)));
 
@@ -791,10 +1121,11 @@ PetscErrorCode writeInversionResults(const ImParams *imParams, DM dmConductivity
   PetscCall(DMCreateGlobalVector(dmConductivity, &globalConductivity));
   PetscCall(DMLocalToGlobal(dmConductivity, conductivity, INSERT_VALUES, globalConductivity));
 
-  /* Plain MPI copies (no DM): VecView_Plex_HDF5 rejects the per-cell section's block size */
-  Vec outRes, outX;
-  PetscCall(createPlainCopy(globalConductivity, "conductivity", &outRes));
-  PetscCall(createPlainCopy(X, "log_perturbation", &outX));
+  /* Plain MPI copies (no DM) in the bundle cell order: VecView_Plex_HDF5 rejects the per-cell section's block size */
+  const PetscInt nc = imModelComponents(imParams);
+  Vec            outRes, outX;
+  PetscCall(createBundleOrderCopy(globalConductivity, NUM_CONDUCTIVITY_COMPONENTS, PETSC_FALSE, cellIndex, "conductivity", &outRes));
+  PetscCall(createBundleOrderCopy(X, nc, (PetscBool)(nc > 1), cellIndex, "log_perturbation", &outX));
 
   /* Create HDF5 viewer and write vectors */
   PetscViewer viewer;
@@ -802,12 +1133,22 @@ PetscErrorCode writeInversionResults(const ImParams *imParams, DM dmConductivity
 
   PetscCall(VecView(outRes, viewer));
   PetscCall(VecView(outX, viewer));
+  if (hessDiag) {
+    Vec outD;
+    PetscCall(createBundleOrderCopy(hessDiag, nc, (PetscBool)(nc > 1), cellIndex, "hessian_diagonal", &outD));
+    PetscCall(VecView(outD, viewer));
+    PetscCall(VecDestroy(&outD));
+  }
 
   /* Root provenance block shared with fm.csem, then the inversion attributes. */
-  PetscCall(writeRunProvenance(viewer, &imParams->common, PETGEM_SIM_IM));
+  PetscCall(writeRunProvenance(viewer, &imParams->common, problem->simulationType));
   PetscCall(PetscViewerHDF5WriteAttribute(viewer, NULL, "num_frequencies", PETSC_INT, &imParams->numFreqs));
   PetscCall(PetscViewerHDF5WriteAttribute(viewer, NULL, "lambda", PETSC_REAL, &imParams->lambda));
-  PetscCall(PetscViewerHDF5WriteAttribute(viewer, NULL, "error_level", PETSC_REAL, &imParams->errorLevel));
+  PetscCall(PetscViewerHDF5WriteAttribute(viewer, NULL, "anisotropy", PETSC_STRING, (imParams->anisotropy == IM_VTI) ? "vti" : "iso"));
+  if (imParams->anisotropy == IM_VTI)
+    PetscCall(PetscViewerHDF5WriteAttribute(viewer, NULL, "lambda_anisotropy", PETSC_REAL, &imParams->lambdaAnisotropy));
+  PetscCall(PetscViewerHDF5WriteAttribute(viewer, NULL, "huber", PETSC_REAL, &imParams->huber));
+  PetscCall(problem->data.writeAttributes(problem->data.ctx, viewer));
   PetscCall(PetscViewerHDF5WriteAttribute(viewer, NULL, "num_iterations", PETSC_INT, &numIters));
   PetscCall(PetscViewerHDF5WriteAttribute(viewer, NULL, "num_objgrad_evaluations", PETSC_INT, &numEvals));
   PetscCall(PetscViewerHDF5WriteAttribute(viewer, NULL, "convergence_reason", PETSC_STRING, reasonStr));
@@ -816,107 +1157,246 @@ PetscErrorCode writeInversionResults(const ImParams *imParams, DM dmConductivity
   if (numEvals > 0) PetscCall(writeRealHistory(viewer, comm, "rms_history", allRms, numEvals));
   PetscCall(writeRealHistory(viewer, comm, "grad_norm_history", gradNorms, numGradNorms));
 
-  /* Predicted data of the recovered model, owned by rank 0; block size gives the (numFreqs, numReceivers) shape */
-  {
-    PetscMPIInt rank;
-    PetscCallMPI(MPI_Comm_rank(comm, &rank));
-    const PetscInt n = imParams->numFreqs * numReceivers;
-    char           components[256];
-
-    components[0] = '\0';
-    for (PetscInt i = 0; i < imParams->numComponents; i++) {
-      const char *comp = imDataComponentNames[imParams->components[i]];
-      char        name[32];
-      Vec         preVec;
-
-      PetscCall(PetscSNPrintf(name, sizeof(name), "predicted_%s", comp));
-      PetscCall(VecCreate(comm, &preVec));
-      PetscCall(VecSetSizes(preVec, (rank == 0) ? n : 0, n));
-      PetscCall(VecSetBlockSize(preVec, numReceivers));
-      PetscCall(VecSetType(preVec, VECMPI));
-      PetscCall(PetscObjectSetName((PetscObject)preVec, name));
-      if (rank == 0) {
-        PetscScalar *p;
-        PetscCall(VecGetArray(preVec, &p));
-        PetscCall(PetscArraycpy(p, &dPre[i * n], n));
-        PetscCall(VecRestoreArray(preVec, &p));
-      }
-      PetscCall(VecView(preVec, viewer));
-      PetscCall(VecDestroy(&preVec));
-      PetscCall(PetscStrlcat(components, (i == 0) ? "" : ",", sizeof(components)));
-      PetscCall(PetscStrlcat(components, comp, sizeof(components)));
-    }
-    PetscCall(PetscViewerHDF5WriteAttribute(viewer, NULL, "data_components", PETSC_STRING, components));
-    PetscCall(PetscViewerHDF5WriteAttribute(viewer, NULL, "rms_predicted", PETSC_REAL, &rmsPre));
-  }
+  /* Predicted data of the recovered model */
+  PetscCall(writePredictedData(viewer, comm, imParams, problem, dPre, numReceivers, rmsPre));
 
   PetscCall(PetscViewerDestroy(&viewer));
   PetscCall(VecDestroy(&outRes));
   PetscCall(VecDestroy(&outX));
   PetscCall(VecDestroy(&globalConductivity));
 
+  traceEndOperation();
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
 /**
  * @brief Writes the gradient check to {output_dir}/{output_filename}.h5.
  */
-PetscErrorCode writeGradientCheck(const ImParams *imParams, MPI_Comm comm, const PetscReal *eps, const PetscReal *fd,
-                                  const PetscReal *adjoint, PetscInt n) {
+PetscErrorCode writeGradientCheck(const ImParams *imParams, const InversionProblem *problem, MPI_Comm comm, const PetscReal *eps,
+                                  const PetscReal *fd, const PetscReal *adjoint, const PetscReal *fdObjective,
+                                  const PetscReal *gradObjective, PetscInt n) {
   PetscFunctionBeginUser;
+  traceBeginOperation(TRACE_OP_HDF5_WRITE);
   char        outFile[PETSC_MAX_PATH_LEN], components[256];
   PetscViewer viewer;
 
   PetscCall(buildOutputPath(&imParams->common, ".h5", outFile, sizeof(outFile)));
   PetscCall(PetscViewerHDF5Open(comm, outFile, FILE_MODE_WRITE, &viewer));
-  PetscCall(writeRunProvenance(viewer, &imParams->common, PETGEM_SIM_IM));
+  PetscCall(writeRunProvenance(viewer, &imParams->common, problem->simulationType));
   components[0] = '\0';
-  for (PetscInt i = 0; i < imParams->numComponents; i++) {
+  for (PetscInt i = 0; i < problem->data.numComponents; i++) {
     PetscCall(PetscStrlcat(components, (i == 0) ? "" : ",", sizeof(components)));
-    PetscCall(PetscStrlcat(components, imDataComponentNames[imParams->components[i]], sizeof(components)));
+    PetscCall(PetscStrlcat(components, problem->data.componentNames[i], sizeof(components)));
   }
   PetscCall(PetscViewerHDF5WriteAttribute(viewer, NULL, "data_components", PETSC_STRING, components));
   PetscCall(writeRealHistory(viewer, comm, "gradient_check_eps", eps, n));
   PetscCall(writeRealHistory(viewer, comm, "gradient_check_fd", fd, n));
   PetscCall(writeRealHistory(viewer, comm, "gradient_check_adjoint", adjoint, n));
+  PetscCall(writeRealHistory(viewer, comm, "gradient_check_objective_fd", fdObjective, n));
+  PetscCall(writeRealHistory(viewer, comm, "gradient_check_objective_gradient", gradObjective, n));
   PetscCall(PetscViewerDestroy(&viewer));
+  traceEndOperation();
+  PetscFunctionReturn(PETSC_SUCCESS);
+}
+
+/**
+ * @brief Writes a matrix with the rows of dmInversion as a dataset: numCells rows of nc x numCols values, cells in the bundle order.
+ *
+ * Row c holds column j of value v of cell c at v numCols + j (jacobian: d_j / d log(rho), and d_j / d log(rho_v) with IM_VTI).
+ *
+ * @param[in] viewer     HDF5 viewer.
+ * @param[in] A          MATDENSE matrix, rows as the global Vec of dmInversion.
+ * @param[in] cellIndex  Bundle cell index of every owned cell.
+ * @param[in] nc         Values per cell.
+ * @param[in] name       Dataset name.
+ *
+ * @return PetscErrorCode PETSC_SUCCESS on success,
+ *         or a PETSc error code otherwise.
+ */
+static PetscErrorCode writeCellMatrix(PetscViewer viewer, Mat A, IS cellIndex, PetscInt nc, const char *name) {
+  PetscFunctionBeginUser;
+  MPI_Comm           comm = PetscObjectComm((PetscObject)A);
+  const PetscScalar *Aarr;
+  const PetscInt    *idx;
+  PetscScalar       *r;
+  PetscInt           numCells, numCols, bs, lda, rstart, N;
+  Vec                rows, out;
+  IS                 from, to;
+  VecScatter         scatter;
+
+  PetscCall(MatGetSize(A, NULL, &numCols));
+  bs = nc * numCols;
+  PetscCall(ISGetLocalSize(cellIndex, &numCells));
+  PetscCall(VecCreateMPI(comm, numCells * bs, PETSC_DETERMINE, &rows));
+  PetscCall(VecGetSize(rows, &N));
+  PetscCall(MatDenseGetLDA(A, &lda));
+  PetscCall(MatDenseGetArrayRead(A, &Aarr));
+  PetscCall(VecGetArray(rows, &r));
+  for (PetscInt e = 0; e < numCells; e++)
+    for (PetscInt v = 0; v < nc; v++)
+      for (PetscInt j = 0; j < numCols; j++) r[(PetscCount)e * bs + v * numCols + j] = Aarr[(PetscCount)j * lda + nc * e + v];
+  PetscCall(VecRestoreArray(rows, &r));
+  PetscCall(MatDenseRestoreArrayRead(A, &Aarr));
+
+  PetscCall(VecCreate(comm, &out));
+  PetscCall(VecSetSizes(out, PETSC_DECIDE, N));
+  PetscCall(VecSetBlockSize(out, bs));
+  PetscCall(VecSetType(out, VECMPI));
+  PetscCall(PetscObjectSetName((PetscObject)out, name));
+  PetscCall(VecGetOwnershipRange(rows, &rstart, NULL));
+  PetscCall(ISCreateStride(comm, numCells * bs, rstart, 1, &from));
+  PetscCall(ISGetIndices(cellIndex, &idx));
+  PetscCall(ISCreateBlock(comm, bs, numCells, idx, PETSC_COPY_VALUES, &to));
+  PetscCall(ISRestoreIndices(cellIndex, &idx));
+  PetscCall(VecScatterCreate(rows, from, out, to, &scatter));
+  PetscCall(VecScatterBegin(scatter, rows, out, INSERT_VALUES, SCATTER_FORWARD));
+  PetscCall(VecScatterEnd(scatter, rows, out, INSERT_VALUES, SCATTER_FORWARD));
+  PetscCall(VecScatterDestroy(&scatter));
+  PetscCall(ISDestroy(&from));
+  PetscCall(ISDestroy(&to));
+  PetscCall(VecDestroy(&rows));
+  PetscCall(VecView(out, viewer));
+  PetscCall(VecDestroy(&out));
+  PetscFunctionReturn(PETSC_SUCCESS);
+}
+
+/**
+ * @brief Writes the posterior products of -im_posterior.
+ *
+ * prior_std and posterior_std in the bundle cell order,
+ * posterior_eigenvalues, posterior_modes and posterior_psf (writeCellMatrix),
+ * posterior_psf_points and posterior_psf_cells, and the attributes.
+ *
+ * @param[in] viewer  HDF5 viewer.
+ * @param[in] c       Inversion context.
+ * @param[in] P       Posterior.
+ *
+ * @return PetscErrorCode PETSC_SUCCESS on success,
+ *         or a PETSc error code otherwise.
+ */
+static PetscErrorCode writePosterior(PetscViewer viewer, const InversionContext *c, const ImPosterior *P) {
+  PetscFunctionBeginUser;
+  const ImParams *imParams  = c->imParams;
+  const PetscInt  nc        = imModelComponents(imParams);
+  MPI_Comm        comm      = PetscObjectComm((PetscObject)c->dm);
+  const char     *names[2]  = {"prior_std", "posterior_std"};
+  Vec             vecs[2]   = {P->priorStd, P->posteriorStd};
+  PetscInt        converged = P->converged ? 1 : 0;
+
+  for (PetscInt q = 0; q < 2; q++) {
+    Vec out;
+    PetscCall(createBundleOrderCopy(vecs[q], nc, (PetscBool)(nc > 1), c->cellIndex, names[q], &out));
+    PetscCall(VecView(out, viewer));
+    PetscCall(VecDestroy(&out));
+  }
+  PetscCall(writeRealHistory(viewer, comm, "posterior_eigenvalues", P->eigenvalues, P->rank));
+  if (P->modes) PetscCall(writeCellMatrix(viewer, P->modes, c->cellIndex, nc, "posterior_modes"));
+  if (P->psf) {
+    PetscMPIInt rank;
+    IS          cells;
+
+    PetscCall(writeCellMatrix(viewer, P->psf, c->cellIndex, nc, "posterior_psf"));
+    PetscCall(writeRealHistory(viewer, comm, "posterior_psf_points", imParams->psfPoints, 3 * imParams->numPsfPoints));
+    PetscCallMPI(MPI_Comm_rank(comm, &rank));
+    PetscCall(ISCreateGeneral(comm, (rank == 0) ? imParams->numPsfPoints : 0, P->psfCells, PETSC_COPY_VALUES, &cells));
+    PetscCall(PetscObjectSetName((PetscObject)cells, "posterior_psf_cells"));
+    PetscCall(ISView(cells, viewer));
+    PetscCall(ISDestroy(&cells));
+  }
+  PetscCall(PetscViewerHDF5WriteAttribute(viewer, NULL, "posterior_precision", PETSC_REAL, &P->precision));
+  PetscCall(PetscViewerHDF5WriteAttribute(viewer, NULL, "posterior_rank", PETSC_INT, &P->rank));
+  PetscCall(PetscViewerHDF5WriteAttribute(viewer, NULL, "posterior_rank_limit", PETSC_INT, &P->rankLimit));
+  PetscCall(PetscViewerHDF5WriteAttribute(viewer, NULL, "posterior_converged", PETSC_INT, &converged));
+  PetscCall(PetscViewerHDF5WriteAttribute(viewer, NULL, "posterior_products", PETSC_INT, &P->numProducts));
+  PetscCall(PetscViewerHDF5WriteAttribute(viewer, NULL, "posterior_tol", PETSC_REAL, &imParams->posteriorTol));
+  PetscCall(PetscViewerHDF5WriteAttribute(viewer, NULL, "lambda", PETSC_REAL, &imParams->lambda));
+  if (nc > 1) PetscCall(PetscViewerHDF5WriteAttribute(viewer, NULL, "lambda_anisotropy", PETSC_REAL, &imParams->lambdaAnisotropy));
+  if (imParams->posteriorCheck) {
+    PetscCall(PetscViewerHDF5WriteAttribute(viewer, NULL, "posterior_check_eigenvalue_error", PETSC_REAL, &P->checkEigen));
+    PetscCall(PetscViewerHDF5WriteAttribute(viewer, NULL, "posterior_check_std_error", PETSC_REAL, &P->checkStd));
+    if (P->psf) PetscCall(PetscViewerHDF5WriteAttribute(viewer, NULL, "posterior_check_psf_error", PETSC_REAL, &P->checkPsf));
+  }
+  PetscFunctionReturn(PETSC_SUCCESS);
+}
+
+/**
+ * @brief Writes the Jacobian products to {output_dir}/{output_filename}.h5.
+ */
+PetscErrorCode writeJacobianResults(const InversionContext *c, const ImJacobian *J, Vec X, Vec sensitivity, const PetscScalar *dPre,
+                                    PetscReal rmsPre, PetscReal adjointError, const PetscReal *eps, const PetscReal *fdError,
+                                    PetscInt numSteps, const ImPosterior *post) {
+  PetscFunctionBeginUser;
+  traceBeginOperation(TRACE_OP_HDF5_WRITE);
+  const ImParams         *imParams = c->imParams;
+  const InversionProblem *problem  = c->problem;
+  const PetscInt          nc       = imModelComponents(imParams);
+  MPI_Comm                comm     = PetscObjectComm((PetscObject)c->dm);
+  char                    outFile[PETSC_MAX_PATH_LEN];
+  PetscViewer             viewer;
+  Vec                     globalConductivity, outRes, outX, outS;
+
+  PetscCall(buildOutputPath(&imParams->common, ".h5", outFile, sizeof(outFile)));
+  PetscCall(DMCreateGlobalVector(c->dmConductivity, &globalConductivity));
+  PetscCall(DMLocalToGlobal(c->dmConductivity, c->conductivity, INSERT_VALUES, globalConductivity));
+  PetscCall(createBundleOrderCopy(globalConductivity, NUM_CONDUCTIVITY_COMPONENTS, PETSC_FALSE, c->cellIndex, "conductivity", &outRes));
+  PetscCall(createBundleOrderCopy(X, nc, (PetscBool)(nc > 1), c->cellIndex, "log_perturbation", &outX));
+  PetscCall(createBundleOrderCopy(sensitivity, nc, (PetscBool)(nc > 1), c->cellIndex, "sensitivity", &outS));
+
+  PetscCall(PetscViewerHDF5Open(comm, outFile, FILE_MODE_WRITE, &viewer));
+  PetscCall(VecView(outRes, viewer));
+  PetscCall(VecView(outX, viewer));
+  PetscCall(VecView(outS, viewer));
+  PetscCall(writeRunProvenance(viewer, &imParams->common, problem->simulationType));
+  PetscCall(PetscViewerHDF5WriteAttribute(viewer, NULL, "num_frequencies", PETSC_INT, &imParams->numFreqs));
+  PetscCall(PetscViewerHDF5WriteAttribute(viewer, NULL, "anisotropy", PETSC_STRING, (imParams->anisotropy == IM_VTI) ? "vti" : "iso"));
+  PetscCall(problem->data.writeAttributes(problem->data.ctx, viewer));
+  PetscCall(PetscViewerHDF5WriteAttribute(viewer, NULL, "jacobian_data", PETSC_INT, &J->numData));
+  PetscCall(PetscViewerHDF5WriteAttribute(viewer, NULL, "jacobian_adjoint_solves", PETSC_INT, &J->numSolves));
+  PetscCall(writePredictedData(viewer, comm, imParams, problem, dPre, c->Q->numReceivers, rmsPre));
+  if (numSteps > 0) {
+    PetscCall(PetscViewerHDF5WriteAttribute(viewer, NULL, "jacobian_check_adjoint_error", PETSC_REAL, &adjointError));
+    PetscCall(writeRealHistory(viewer, comm, "jacobian_check_eps", eps, numSteps));
+    PetscCall(writeRealHistory(viewer, comm, "jacobian_check_fd_error", fdError, numSteps));
+  }
+  if (imParams->jacobianWrite) PetscCall(writeCellMatrix(viewer, J->T, c->cellIndex, nc, "jacobian"));
+  if (post) PetscCall(writePosterior(viewer, c, post));
+  PetscCall(PetscViewerDestroy(&viewer));
+  PetscCall(VecDestroy(&outRes));
+  PetscCall(VecDestroy(&outX));
+  PetscCall(VecDestroy(&outS));
+  PetscCall(VecDestroy(&globalConductivity));
+  traceEndOperation();
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
 /**
  * @brief Writes a parallel VTU snapshot of the inversion state.
  *
- * This function exports the current inversion iterate as a ParaView
- * compatible parallel VTK dataset (.pvtu + per-rank .vtu pieces).
- * It is typically called every accepted L-BFGS step when snapshotting
- * is enabled.
+ * Writes a .pvtu master file and one .vtu piece per rank with its owned cells,
+ * in exploded tetrahedral form.
  *
- * Each MPI rank writes only its locally owned cells (no global gather).
- * Cell data is written in exploded tetrahedral form to avoid global
- * point renumbering.
- *
- * The snapshot carries a single cell-centered scalar field:
+ * The snapshot carries cell-centered scalar fields:
  *   - rho            : 1 / sigma_x (conductivity-derived resistivity, Ohm.m)
+ *   - rho_v          : 1 / sigma_z (-im_anisotropy vti only)
  *
  * Output structure, inside a snapshot directory under {output_dir}:
  *   - snapshots/iterNNNN.pvtu       (master, rank 0)
  *   - snapshots/iterNNNN_rRRRR.vtu  (one per rank)
- *
- * The .pvtu file aggregates all per-rank pieces into a single dataset
- * for visualization in ParaView, referencing them relatively.
  */
 PetscErrorCode writeInversionSnapshotVtu(const InversionContext *ctx, PetscInt acceptedIter) {
   PetscFunctionBeginUser;
-  MPI_Comm           comm   = PetscObjectComm((PetscObject)ctx->dm);
-  const PetscInt     nOwned = ctx->grid.cellEnd - ctx->grid.cellStart;
-  PetscMPIInt        rank, size;
+  MPI_Comm           comm      = PetscObjectComm((PetscObject)ctx->dm);
+  const PetscInt     nOwned    = ctx->grid.cellEnd - ctx->grid.cellStart;
+  const PetscBool    vti       = (PetscBool)(ctx->imParams->anisotropy == IM_VTI);
+  const char *const  names[2]  = {"rho", "rho_v"};
+  const PetscReal   *values[2] = {NULL, NULL};
+  PetscMPIInt        rank;
   PetscSection       sec;
   const PetscScalar *sigma;
-  PetscReal         *rho, *coords;
-  char               snapDir[PETSC_MAX_PATH_LEN], file[PETSC_MAX_PATH_LEN], piece[PETSC_MAX_PATH_LEN];
+  PetscReal         *rho, *rhoV = NULL;
+  char               snapDir[PETSC_MAX_PATH_LEN], stem[32];
 
   PetscCallMPI(MPI_Comm_rank(comm, &rank));
-  PetscCallMPI(MPI_Comm_size(comm, &size));
 
   /* {output_dir}/snapshots, shared by every run writing to that directory */
   PetscCall(joinPath(ctx->imParams->common.outputDirectory, "snapshots", snapDir, sizeof(snapDir)));
@@ -927,31 +1407,61 @@ PetscErrorCode writeInversionSnapshotVtu(const InversionContext *ctx, PetscInt a
   }
   PetscCallMPI(MPI_Barrier(comm));
 
-  /* rho = 1/sigma_x and the vertices of every owned cell */
-  PetscCall(PetscCalloc2(nOwned, &rho, 12 * nOwned, &coords));
+  /* rho = 1/sigma_x (and rho_v = 1/sigma_z) of every owned cell */
+  PetscCall(PetscCalloc1(nOwned, &rho));
+  if (vti) PetscCall(PetscCalloc1(nOwned, &rhoV));
   PetscCall(DMGetLocalSection(ctx->dmConductivity, &sec));
   PetscCall(VecGetArrayRead(ctx->conductivity, &sigma));
   for (PetscInt i = ctx->grid.cellStart; i < ctx->grid.cellEnd; i++) {
     const PetscInt li = i - ctx->grid.cellStart;
     PetscInt       off;
-    Cell           cell;
     PetscCall(PetscSectionGetOffset(sec, i, &off));
     rho[li] = (PetscRealPart(sigma[off]) > 0.0) ? 1.0 / PetscRealPart(sigma[off]) : 0.0;
-    PetscCall(extractCellCoordinates(ctx->dm, i, &cell));
-    for (PetscInt j = 0; j < 12; j++) coords[12 * li + j] = cell.coordinates[j];
+    if (vti) rhoV[li] = (PetscRealPart(sigma[off + 2]) > 0.0) ? 1.0 / PetscRealPart(sigma[off + 2]) : 0.0;
   }
   PetscCall(VecRestoreArrayRead(ctx->conductivity, &sigma));
 
-  PetscCall(vtuPieceName(acceptedIter, rank, piece, sizeof(piece)));
-  PetscCall(joinPath(snapDir, piece, file, sizeof(file)));
-  PetscCall(writeVtuPiece(file, nOwned, coords, rho));
-  PetscCall(PetscFree2(rho, coords));
+  values[0] = rho;
+  values[1] = rhoV;
+  PetscCall(PetscSNPrintf(stem, sizeof(stem), "iter%04" PetscInt_FMT, acceptedIter));
+  PetscCall(writeCellFieldsVtu(ctx, snapDir, stem, vti ? 2 : 1, names, values));
+  PetscCall(PetscFree(rho));
+  PetscCall(PetscFree(rhoV));
+  PetscFunctionReturn(PETSC_SUCCESS);
+}
+
+/**
+ * @brief Writes one VTU piece per rank and the master .pvtu of per-cell fields of the owned cells.
+ */
+PetscErrorCode writeCellFieldsVtu(const InversionContext *ctx, const char *dir, const char *stem, PetscInt numFields,
+                                  const char *const names[], const PetscReal *const values[]) {
+  PetscFunctionBeginUser;
+  traceBeginOperation(TRACE_OP_VTU_WRITE);
+  MPI_Comm       comm   = PetscObjectComm((PetscObject)ctx->dm);
+  const PetscInt nOwned = ctx->grid.cellEnd - ctx->grid.cellStart;
+  PetscMPIInt    rank, size;
+  PetscReal     *coords;
+  char           file[PETSC_MAX_PATH_LEN], piece[PETSC_MAX_PATH_LEN];
+
+  PetscCallMPI(MPI_Comm_rank(comm, &rank));
+  PetscCallMPI(MPI_Comm_size(comm, &size));
+  PetscCall(PetscCalloc1(12 * nOwned, &coords));
+  for (PetscInt i = ctx->grid.cellStart; i < ctx->grid.cellEnd; i++) {
+    Cell cell;
+    PetscCall(extractCellCoordinates(ctx->dm, i, &cell));
+    for (PetscInt j = 0; j < 12; j++) coords[12 * (i - ctx->grid.cellStart) + j] = cell.coordinates[j];
+  }
+  PetscCall(vtuPieceName(stem, rank, piece, sizeof(piece)));
+  PetscCall(joinPath(dir, piece, file, sizeof(file)));
+  PetscCall(writeVtuPiece(file, nOwned, coords, numFields, names, values));
+  PetscCall(PetscFree(coords));
 
   /* Master after every piece exists */
   PetscCallMPI(MPI_Barrier(comm));
   if (rank == 0) {
-    PetscCall(PetscSNPrintf(file, sizeof(file), "%s/iter%04" PetscInt_FMT ".pvtu", snapDir, acceptedIter));
-    PetscCall(writePvtuMaster(file, acceptedIter, size));
+    PetscCall(PetscSNPrintf(file, sizeof(file), "%s/%s.pvtu", dir, stem));
+    PetscCall(writePvtuMaster(file, stem, size, numFields, names));
   }
+  traceEndOperation();
   PetscFunctionReturn(PETSC_SUCCESS);
 }

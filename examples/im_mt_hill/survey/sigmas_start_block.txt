@@ -1,0 +1,5 @@
+# sigma_x sigma_y sigma_z fixed (S/m); row = physical tag - 1 of geometry/mesh_inv.geo
+# Starting model of the block stage: 100 ohm-m everywhere
+1.0e-8  1.0e-8  1.0e-8  1    # Air
+0.01    0.01    0.01    1    # Earth
+0.01    0.01    0.01    0    # Core

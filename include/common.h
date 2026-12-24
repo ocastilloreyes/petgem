@@ -56,11 +56,24 @@ PetscErrorCode createDirectory(const char *path);
 PetscErrorCode printTimers(const char *const labels[], const PetscLogDouble times[], PetscInt n);
 
 /**
+ * @brief Prints the "Memory" section: peak resident set size per rank (min
+ *        and max), the largest sum over the ranks of one node, and the sum
+ *        over all ranks.
+ *
+ * Collective on MPI_COMM_WORLD (every rank of every team calls it); rank 0
+ * prints.
+ *
+ * @return PetscErrorCode PETSC_SUCCESS on success,
+ *         or a PETSc error code otherwise.
+ */
+PetscErrorCode printPeakMemory(void);
+
+/**
  * @brief Formats an integer with space-grouped thousands for readable logs.
  *
  * Renders `value` with a space every three digits (e.g. 3738963 -> "3 738 963")
- * for use as a `%s` argument in log output. Presentation only; values below
- * 1000 are rendered unchanged. Uses rotating static buffers (not thread-safe).
+ * for use as a `%s` argument in log output. Uses rotating static buffers (not
+ * thread-safe).
  *
  * @param[in] value  Integer to format.
  *
@@ -71,16 +84,9 @@ const char *formatGroupedInt(PetscInt value);
 /**
  * @brief Formats a real for logs, keeping it visibly a real.
  *
- * Renders `value` with %g-like significant-digit behavior, then guarantees the
- * result still reads as floating point: a whole value gains a ".0" (1 -> "1.0",
- * -4000 -> "-4000.0"), while values that
- * already carry a fractional part or an exponent are left as they are ("2.1",
- * "0.01", "1e-08").
+ * Renders `value` with "%.6g" and appends ".0" to a whole value (1 -> "1.0").
  *
- * Use this for physical quantities - frequencies, coordinates, tolerances - and
- * formatGroupedInt() for cardinalities such as cell or receiver counts.
- *
- * Uses rotating static buffers (not thread-safe), matching formatGroupedInt().
+ * Uses rotating static buffers (not thread-safe).
  *
  * @param[in] value  Real to format.
  *
@@ -121,8 +127,9 @@ const char *formatCompactReal(PetscReal value);
  *
  *     "   %-24s = <value>\n"
  *
- * where the value is a string. Only rank 0 of the communicator produces
- * output.
+ * where the value is a string. A value longer than 72 characters is wrapped
+ * after ", " onto lines aligned with the value. Only rank 0 of the
+ * communicator produces output.
  *
  * @param[in] comm  Communicator to print on (rank 0 emits).
  * @param[in] key   Left-hand label (padded to 24 columns).
@@ -179,8 +186,8 @@ PetscErrorCode logKvReal(MPI_Comm comm, const char *key, PetscReal val);
  *
  *     "   %-24s = <value>\n"
  *
- * where the value is generated from a printf-style format string. Only rank 0
- * of the communicator produces output.
+ * where the value is generated from a printf-style format string and wrapped
+ * as in logKvStr(). Only rank 0 of the communicator produces output.
  *
  * @param[in] comm    Communicator to print on (rank 0 emits).
  * @param[in] key     Left-hand label (padded to 24 columns).
@@ -190,6 +197,24 @@ PetscErrorCode logKvReal(MPI_Comm comm, const char *key, PetscReal val);
  * @return PetscErrorCode PETSC_SUCCESS on success,
  *         or a PETSc error code otherwise.
  */
-PetscErrorCode logKvf(MPI_Comm comm, const char *key, const char *valfmt, ...);
+PetscErrorCode logKvf(MPI_Comm comm, const char *key, const char *valfmt, ...) PETSC_ATTRIBUTE_FORMAT(3, 4);
+
+/**
+ * @brief Prints a warning line of the run report.
+ *
+ * Emits:
+ *
+ *     "   WARNING: <message>\n"
+ *
+ * On PETSC_COMM_SELF every calling rank prints.
+ *
+ * @param[in] comm  Communicator to print on (rank 0 emits).
+ * @param[in] fmt   printf-style format string of the message.
+ * @param[in] ...   Arguments consumed by fmt.
+ *
+ * @return PetscErrorCode PETSC_SUCCESS on success,
+ *         or a PETSc error code otherwise.
+ */
+PetscErrorCode logWarning(MPI_Comm comm, const char *fmt, ...) PETSC_ATTRIBUTE_FORMAT(2, 3);
 
 #endif /* COMMON_H */

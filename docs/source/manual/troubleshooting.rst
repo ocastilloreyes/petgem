@@ -8,7 +8,8 @@ Build
 *********************************
 The Makefile checks ``PETSC_DIR`` before including PETSc's configuration and
 stops with this message when it is empty or points at a directory without
-``lib/petsc/conf/variables``. Set it (and ``PETSC_ARCH``):
+``lib/petsc/conf/variables``. Set it, and ``PETSC_ARCH`` for a PETSc built in
+its source tree:
 
 .. code-block:: bash
 
@@ -57,6 +58,11 @@ See :doc:`inverse_modeling`.
 ***************************************
 ``fm_native`` reads the observed data from an ``fm.csem`` output file, which
 must be given with ``-im_observed_file``. See :doc:`inverse_modeling`.
+
+``Assertion failed in file .../ch4_shm_coll.c`` in a traced run
+****************************************************************
+Intel MPI aborts in an intranode collective of a ``*.extrae`` binary. Set
+``I_MPI_COLL_INTRANODE=pt2pt`` for the run. See :ref:`extrae-profiling`.
 
 Tests are skipped
 *****************

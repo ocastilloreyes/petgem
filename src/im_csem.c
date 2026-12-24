@@ -15,13 +15,15 @@
 #include "inversion.h"
 #include "io.h"
 #include "kernels.h"
+#include "teams.h"
 #include "runtime.h"
+#include "trace.h"
 
 static char imHelp[] = "================================================================\n\
  PETGEM  im.csem  --  CSEM inversion kernel\n\
 ================================================================\n\
 \n\
- Recovers a 3-D conductivity model from CSEM data by L-BFGS with\n\
+ Recovers a 3D conductivity model from CSEM data by L-BFGS with\n\
  an adjoint-state gradient.\n\
 \n\
 QUICK START\n\
@@ -35,6 +37,8 @@ REQUIRED\n\
 \n\
 OPTIONAL  (inversion control; defaults in brackets)\n\
   -order <1..6>              Override bundle basis order.\n\
+  -petgem_teams <G|auto>     Rank teams (PETGEM_TEAMS)        [1]\n\
+  -petgem_team_min_ranks <n> Min ranks per team with auto     [1]\n\
   -im_max_iter <n>           Max L-BFGS iterations            [80]\n\
   -im_lbfgs_memory <m>       L-BFGS history depth M            [5]\n\
   -im_lambda <r>             Tikhonov regularization weight  [0.1]\n\
@@ -43,15 +47,34 @@ OPTIONAL  (inversion control; defaults in brackets)\n\
   -im_rms_tol <r>            Absolute RMS early stop (0=off)   [0]\n\
   -im_rms_rtol <r>           RMS-plateau rel. threshold     [1e-3]\n\
   -im_rms_stall_window <n>   Stalled iters before stopping     [3]\n\
-  -im_diag_weight <r>        Gradient-smoother self-weight     [0]\n\
   -im_fixed_materials <ids>  Material IDs frozen in smoothing\n\
   -im_snapshot_interval <n>  Write VTU every N steps (0=off)   [0]\n\
   -im_observed_mode <m>      external | fm_native     [external]\n\
   -im_observed_file <f>      Observed-data file (req. fm_native)\n\
   -im_data_components <l>    Fitted data, comma-separated:\n\
                              Ex Ey Ez Hx Hy Hz Zxx Zxy Zyx Zyy  [Ex]\n\
-  -im_gradient_check         Check the adjoint gradient and stop\n\
+  -im_restart <f>            Start from a previous output\n\
+  -im_huber <r>              Huber threshold (0=L2)           [0]\n\
+  -im_anisotropy <a>         iso | vti                      [iso]\n\
+  -im_lambda_anisotropy <r>  Weight of ||X_h - X_v||^2 (vti)  [0]\n\
+  -im_precond_probes <n>     Probes of L-BFGS H0 (0=off)      [0]\n\
+  -im_precond_power <r>      Exponent of L-BFGS H0          [0.5]\n\
+  -im_precond_refresh <n>    Iters between H0 (0=once)        [0]\n\
+  -im_gradient_check         Check the gradients and stop\n\
   -im_gradient_check_eps <l> Check step sizes   [1e-1,1e-2,1e-3,1e-4]\n\
+\n\
+JACOBIAN AND POSTERIOR  (no inversion; defaults in brackets)\n\
+  -im_jacobian               Compute Jacobian and sensitivity\n\
+  -im_jacobian_check         Check the Jacobian\n\
+  -im_jacobian_write         Write the Jacobian\n\
+  -im_jacobian_batch <n>     Adjoint RHS per solve           [16]\n\
+  -im_jacobian_memory <r>    Memory limit per rank (GiB)      [1]\n\
+  -im_posterior              Posterior (needs -im_jacobian)\n\
+  -im_posterior_rank <n>     Max eigenpairs (0=memory limit)  [0]\n\
+  -im_posterior_tol <r>      Smallest eigenvalue           [0.03]\n\
+  -im_posterior_modes <n>    Eigenvectors written             [0]\n\
+  -im_posterior_psf <l>      x,y,z points of the PSF\n\
+  -im_posterior_check        Check the posterior\n\
 \n\
 FIELD FORMULATION  (defaults in brackets)\n\
   -csem_formulation <f>      total | secondary            [total]\n\
@@ -60,10 +83,6 @@ FIELD FORMULATION  (defaults in brackets)\n\
                              background has layers, else model]\n\
   -csem_background_file <f>  HDF5 file with the /background group\n\
                              [the input bundle]\n\
-\n\
- Every inversion option is -im_* (matching this kernel and the\n\
- `petgem im.csem` subcommand); the formulation options -csem_* are\n\
- shared with fm.csem.\n\
 \n\
 EXAMPLES\n\
   mpirun -n 56 ./im.csem -options_file params_p1.txt -output_dir out/\n\
@@ -91,11 +110,9 @@ int runCsemInverse(int argc, char **argv) {
   PetscBool      secondary;
   Grid           grid;
   InversionStats stats;
-  MPI_Comm       comm;
 
   PetscFunctionBeginUser;
   PetscCall(beginKernelRun(&argc, &argv, imHelp, "im.csem", "Field interpolation", &run));
-  comm = PETSC_COMM_WORLD;
 
   /* Parse user parameters */
   PetscCall(beginPhase(&run, PHASE_PARSE));
@@ -107,6 +124,7 @@ int runCsemInverse(int argc, char **argv) {
     PetscCall(endHelpRun(&run));
     return 0;
   }
+  PetscCall(logInversionFiles(&imParams));
 
   /* Case defaults stored in the bundle (error level, fixed materials); CLI values win */
   PetscCall(beginPhase(&run, PHASE_PARSE));
@@ -116,16 +134,20 @@ int runCsemInverse(int argc, char **argv) {
   /* Load mesh, conductivity, materials, receivers and sources */
   PetscCall(beginPhase(&run, PHASE_LOAD));
   PetscCall(loadModelInputs(&imParams.common, &dm, &conductivity, &materialsId, &receivers));
+  traceBeginStep(TRACE_STEP_SOURCES);
   PetscCall(setupInversionSources(imParams.common.inputFile, &imParams));
   secondary = (csemParams.formulation == CSEM_FORMULATION_SECONDARY) ? PETSC_TRUE : PETSC_FALSE;
   if (secondary) PetscCall(loadCsemBackground(&csemParams, &background));
+  traceEndStep();
   PetscCall(endPhase(&run, PHASE_LOAD));
 
   /* Setup grid */
   PetscCall(beginPhase(&run, PHASE_GRID));
+  traceBeginStep(TRACE_STEP_SPACES);
   PetscCall(setupCsemGrid(imParams.common.order, &dm, &grid));
+  traceEndStep();
   PetscCall(endPhase(&run, PHASE_GRID));
-  PetscCall(logGridSummary(imParams.common.inputFile, dm, &grid));
+  PetscCall(logGridSummary(dm, &grid, NULL));
   PetscCall(logInversionSummary(&imParams));
 
   /* L-BFGS inversion */
@@ -133,41 +155,16 @@ int runCsemInverse(int argc, char **argv) {
   PetscCall(runCsemInversion(&imParams, dm, &grid, conductivity, materialsId, receivers, secondary ? &background : NULL, &stats));
   PetscCall(endPhase(&run, PHASE_SOLVE));
 
-  {
-    char outFile[PETSC_MAX_PATH_LEN];
-    PetscCall(buildOutputPath(&imParams.common, ".h5", outFile, sizeof(outFile)));
-    PetscCall(logSection(comm, "Solve"));
-    PetscCall(logKvStr(comm, "Solver", stats.solver));
-    PetscCall(logKvf(comm, "Linear solves", "%s (forward + adjoint)", formatGroupedInt(stats.numSolves)));
-    PetscCall(logKvStr(comm, "Status", stats.failReason == 0 ? "converged" : KSPConvergedReasons[stats.failReason]));
-    PetscCall(logSection(comm, "Inversion output"));
-    PetscCall(logKvStr(comm, "Output file", outFile));
-    if (imParams.gradientCheck) {
-      PetscCall(logKvStr(comm, "Datasets written", "gradient_check_eps, gradient_check_fd, gradient_check_adjoint"));
-    } else {
-      char datasets[256] = "conductivity, log_perturbation, rms_history, grad_norm_history";
-      for (PetscInt i = 0; i < imParams.numComponents; i++) {
-        PetscCall(PetscStrlcat(datasets, ", predicted_", sizeof(datasets)));
-        PetscCall(PetscStrlcat(datasets, imDataComponentNames[imParams.components[i]], sizeof(datasets)));
-      }
-      PetscCall(logKvStr(comm, "Datasets written", datasets));
-      PetscCall(logKvInt(comm, "VTU snapshots", stats.numSnapshots));
-    }
-  }
-  {
-    const char *const    labels[] = {"Load + grid", "Setup", "Assembly", "Linear solve", "Gradient + L-BFGS", "Output"};
-    const PetscLogDouble times[]  = {setupTime(&run), stats.tSetup, stats.tAssembly, stats.tSolver, stats.tGradient, stats.tOutput};
-    PetscCall(printRunSummary(labels, times, 6));
-  }
+  PetscCall(printInversionSummary(&run, &imParams, &stats, "forward + adjoint"));
 
   /* Free memory */
   if (secondary) PetscCall(destroyCsemBackground(&background));
+  PetscCall(destroyInversionSources(&imParams));
   PetscCall(destroyGrid(&grid));
   PetscCall(DMDestroy(&dm));
   PetscCall(VecDestroy(&conductivity));
   PetscCall(VecDestroy(&materialsId));
   PetscCall(VecDestroy(&receivers));
 
-  PetscCall(PetscFinalize());
-  return 0;
+  return petgemTeamsFinalize();
 }

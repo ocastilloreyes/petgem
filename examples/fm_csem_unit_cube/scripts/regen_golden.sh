@@ -5,8 +5,6 @@
 #
 # This script regenerates the golden responses committed in reference/.
 # They are exact serial LU solves of the current code at orders 1, 2 and 3.
-# Regenerate them only from a trusted build/fm.csem, and only when the
-# forward result changes for a legitimate reason (see tests/README.md).
 #
 # Usage (from the repository root):
 #   bash examples/fm_csem_unit_cube/scripts/regen_golden.sh

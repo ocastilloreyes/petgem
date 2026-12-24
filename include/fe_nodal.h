@@ -7,7 +7,7 @@
  * Public interface for the arbitrary-order nodal (Lagrange) H1 basis on the
  * reference tetrahedron - the column space of the discrete gradient (a De Rham
  * pair with the Nedelec space). Shape values and reference gradients are emitted
- * in DMPlex H1 closure order [volume, face, edge, vertex], with edge/face DOFs
+ * in DMPlex H1 closure order [volume, face, edge, vertex], with edge/face dofs
  * oriented geometrically so they match the Nedelec side (femOrient).
  */
 
@@ -30,7 +30,7 @@ PetscBool feNodalSupports(PetscInt order);
  * @param[in]  order          Polynomial order (1..6).
  * @param[in]  vertexCoords  Cell vertex coordinates (4x3) for edge/face orientation.
  * @param[in]  X             Reference-cell evaluation point (3).
- * @param[out] ShapH         Shape values, one per H1 DOF, in closure order.
+ * @param[out] ShapH         Shape values, one per H1 dof, in closure order.
  * @param[out] GradH         Reference gradients: GradH[d][dof], d in [0,3).
  *
  * @return PetscErrorCode PETSC_SUCCESS on success,

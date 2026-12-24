@@ -1,5 +1,5 @@
 # 58 receivers
-# z is negative down: z=0 is the water/earth interface.
+# z is negative down: z = 0 is the sea surface, the seafloor is at z = -1000.
 # x y z   
    5.8333300e+01   1.7500000e+03  -9.9000000e+02
    1.1666670e+02   1.7500000e+03  -9.9000000e+02

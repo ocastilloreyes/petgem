@@ -1,8 +1,8 @@
 """MT half-space end-to-end test (fm.mt).
 
 Runs fm.mt on a 100 ohm-m half-space under air at 10 Hz (tests/mt/mesh.geo),
-order 2, direct LU (MUMPS), with the 'h' 1D equation, on 1 and 3 ranks, and
-checks at the three surface receivers:
+order 2, direct LU (MUMPS), on 1 and 3 ranks, and checks at the three surface
+receivers:
   * apparent resistivity rho_xy = rho_yx = 100 ohm-m (1 %),
   * phase phi_xy = 135 deg and phi_yx = -45 deg (0.5 deg),
   * Zxx, Zyy and the tipper vanish relative to Zxy,
@@ -38,7 +38,7 @@ def mt_run(fm_mt_binary, mt_bundle, tmp_path_factory):
     def _run(nprocs):
         if nprocs not in cache:
             stem = f"halfspace_np{nprocs}"
-            args = ["-order", "2", "-mt_1d_equation", "h", "-input_filename", str(mt_bundle),
+            args = ["-order", "2", "-input_filename", str(mt_bundle),
                     "-output_dir", str(outdir), "-output_filename", stem, *DIRECT_SOLVER]
             cache[nprocs] = (run_kernel(fm_mt_binary, args, nprocs), outdir / f"{stem}.h5")
         return cache[nprocs]

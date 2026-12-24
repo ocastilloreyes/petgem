@@ -5,7 +5,8 @@
  *
  * Description:
  * Run scaffolding shared by the PETGEM kernels: PETSc start-up, timed log
- * stages (with optional Extrae events) and the common run-report sections.
+ * stages with their Extrae phase events (trace.h) and the common run-report
+ * sections.
  */
 
 #ifndef RUNTIME_H
@@ -13,6 +14,7 @@
 
 #include <petsc.h>
 
+#include "inversion.h"
 #include "io.h"
 #include "solver.h"
 
@@ -29,8 +31,8 @@
 /**
  * @brief Phases of a kernel run, in execution order.
  *
- * Each phase is a PETSc log stage and, in Extrae builds, the event value
- * phase + 3 of event type 1000.
+ * Each phase is a PETSc log stage and an Extrae event of type
+ * TRACE_TYPE_PHASE (TRACE_PHASE_PARSE to TRACE_PHASE_OUTPUT, trace.h).
  */
 typedef enum { PHASE_PARSE, PHASE_LOAD, PHASE_GRID, PHASE_ASSEMBLY, PHASE_SOLVE, PHASE_OUTPUT, NUM_PHASES } KernelPhase;
 
@@ -66,7 +68,9 @@ int printVersion(void);
 /**
  * @brief Initializes PETSc, registers the phase stages and prints the header.
  *
- * The header is skipped under -help.
+ * The header is skipped under -help. With -petgem_teams (or PETGEM_TEAMS)
+ * above 1, MPI_COMM_WORLD is split first and PETSC_COMM_WORLD is the team
+ * (teams.h); im.csem, im.mt and fm.tdcsem accept more than one team.
  *
  * @param[in,out] argc         Argument count from main().
  * @param[in,out] argv         Argument vector from main().
@@ -103,7 +107,7 @@ PetscErrorCode beginPhase(KernelRun *run, KernelPhase phase);
 PetscErrorCode endPhase(KernelRun *run, KernelPhase phase);
 
 /**
- * @brief Ends a -help run: prints the usage tip and finalizes PETSc.
+ * @brief Ends a -help run: prints the usage tip and finalizes PETSc (and MPI when PETGEM initialized it).
  *
  * @param[in] run  Kernel run.
  *
@@ -113,7 +117,9 @@ PetscErrorCode endPhase(KernelRun *run, KernelPhase phase);
 PetscErrorCode endHelpRun(const KernelRun *run);
 
 /**
- * @brief Prints the timers and the closing banner.
+ * @brief Prints the timers, the peak memory and the closing banner.
+ *
+ * Collective on MPI_COMM_WORLD.
  *
  * @param[in] labels  Timer labels.
  * @param[in] times   Timer values in seconds.
@@ -144,22 +150,11 @@ PetscLogDouble setupTime(const KernelRun *run);
 PetscErrorCode printForwardSummary(const KernelRun *run);
 
 /**
- * @brief Prints the "Assembly" section: operator type and right-hand sides.
- *
- * @param[in] comm    Communicator (rank 0 prints).
- * @param[in] A       Operator.
- * @param[in] numRhs  Number of right-hand sides.
- *
- * @return PetscErrorCode PETSC_SUCCESS on success,
- *         or a PETSc error code otherwise.
- */
-PetscErrorCode logAssembly(MPI_Comm comm, Mat A, PetscInt numRhs);
-
-/**
- * @brief Prints the "Solve" section: solver name and convergence status.
+ * @brief Prints the "Solve" section: solver name, right-hand sides, setup and
+ *        solve times, KSP iterations and convergence status.
  *
  * @param[in] comm  Communicator (rank 0 prints).
- * @param[in] info  Solver name and convergence status.
+ * @param[in] info  Summary of the solve (solveMaxwellSystem).
  *
  * @return PetscErrorCode PETSC_SUCCESS on success,
  *         or a PETSc error code otherwise.
@@ -167,16 +162,43 @@ PetscErrorCode logAssembly(MPI_Comm comm, Mat A, PetscInt numRhs);
 PetscErrorCode logSolve(MPI_Comm comm, const SolveInfo *info);
 
 /**
- * @brief Prints a receiver-output section: receiver count and output file.
+ * @brief Prints the "Files" section: input bundle and output file.
  *
- * @param[in] comm       Communicator (rank 0 prints).
- * @param[in] title      Section title.
- * @param[in] params     Parameters carrying the output path.
- * @param[in] receivers  Serial Vec of 3·N_recv receiver coordinates.
+ * @param[in] comm    Communicator (rank 0 prints).
+ * @param[in] params  Parameters carrying the input bundle and the output path.
  *
  * @return PetscErrorCode PETSC_SUCCESS on success,
  *         or a PETSc error code otherwise.
  */
-PetscErrorCode logReceiverOutput(MPI_Comm comm, const char *title, const PetgemParams *params, Vec receivers);
+PetscErrorCode logFiles(MPI_Comm comm, const PetgemParams *params);
+
+/**
+ * @brief Prints the "Files" section of an inversion: input bundle, output
+ *        file, external observed data, snapshot directory and interval, and
+ *        the sensitivity VTU of -im_jacobian.
+ *
+ * @param[in] imParams  Inversion parameters.
+ *
+ * @return PetscErrorCode PETSC_SUCCESS on success,
+ *         or a PETSc error code otherwise.
+ */
+PetscErrorCode logInversionFiles(const ImParams *imParams);
+
+/**
+ * @brief Prints the "Solve" section of an inversion (solver, right-hand
+ *        sides, linear solves, operator setups, L-BFGS H0 solves, status),
+ *        the timers, the peak memory and the closing banner.
+ *
+ * Collective on MPI_COMM_WORLD (every team calls it).
+ *
+ * @param[in] run       Kernel run (phase times).
+ * @param[in] imParams  Inversion parameters.
+ * @param[in] stats     Inversion statistics.
+ * @param[in] solves    What the linear solves count (e.g. "forward + adjoint").
+ *
+ * @return PetscErrorCode PETSC_SUCCESS on success,
+ *         or a PETSc error code otherwise.
+ */
+PetscErrorCode printInversionSummary(const KernelRun *run, const ImParams *imParams, const InversionStats *stats, const char *solves);
 
 #endif

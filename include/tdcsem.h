@@ -89,7 +89,7 @@ typedef struct {
   PetscInt numDoubled;  /**< Accepted doubling trials. */
   PetscInt numRejected; /**< Rejected doubling trials. */
   PetscInt its;         /**< KSP iterations over all solves. */
-  char     solver[32];  /**< PC type, or factorization package. */
+  char     solver[64];  /**< Solver name (getSolverName). */
 } TdStats;
 
 /**
@@ -154,7 +154,7 @@ PetscErrorCode loadTdSettings(const PetgemParams *params, CsemSourceSet *sources
 PetscErrorCode destroyTdParams(TdParams *td);
 
 /**
- * @brief Prints the "CSEM source(s)" and "Time stepping" sections of the run report.
+ * @brief Prints the "CSEM sources" and "Time stepping" sections of the run report.
  *
  * @param[in] sources  Transmitter set.
  * @param[in] td       Time-stepping options and waveform.
@@ -425,6 +425,22 @@ PetscErrorCode recordTdSample(TdOutput *out, Mat E, PetscReal t);
  *         or a PETSc error code otherwise.
  */
 PetscErrorCode writeTdOutput(const PetgemParams *params, const CsemSourceSet sources, const TdOutput *out);
+
+/**
+ * @brief Gathers the time series of the rank teams on team 0.
+ *
+ * Team g holds the transmitters after those of teams 0..g-1. The ranks with
+ * the same rank in every team own the same receivers and gather on the
+ * peers communicator. On team 0 the time series then holds every
+ * transmitter. No-op with one team.
+ *
+ * @param[in,out] out         Time series of the transmitters of this team.
+ * @param[in]     numSources  Transmitters of all teams.
+ *
+ * @return PetscErrorCode PETSC_SUCCESS on success,
+ *         or a PETSc error code otherwise.
+ */
+PetscErrorCode gatherTdOutput(TdOutput *out, PetscInt numSources);
 
 /**
  * @brief Destroys the receiver interpolation and frees the time series.

@@ -5,9 +5,8 @@
  *
  * Description:
  * MT 1D boundary field. Checks:
- *   - solveMt1D against the exact layered solution (transfer of H and H',
- *     or H and ρH' for the 'h' equation), for both 1D equations, with
- *     second-order convergence in the 1D element size;
+ *   - solveMt1D against the exact layered solution (transfer of H and ρH'),
+ *     with second-order convergence in the 1D element size;
  *   - evalMt1DField interpolation and clamping;
  *   - classifyMtBoxFaces on a box: every face tagged on its plane; a moved
  *     top vertex is rejected;
@@ -45,18 +44,17 @@ static const PetscReal boxSigma[3]  = {0.1, 1.0, 1.0e-8};
  * H(z_max) = 1.
  *
  * @param[in] p      1D profile.
- * @param[in] eq     1D equation.
  * @param[in] omega  Angular frequency (rad/s).
  * @param[in] z      Height (m).
  *
  * @return PetscScalar H(z).
  */
-static PetscScalar exact_h(const Mt1DProfile *p, Mt1DEquation eq, PetscReal omega, PetscReal z) {
+static PetscScalar exact_h(const Mt1DProfile *p, PetscReal omega, PetscReal z) {
   PetscScalar H = 0.0, dH = 1.0, Htop = 0.0;
   PetscScalar Hz = 0.0;
   for (PetscInt l = 0; l < p->numLayers; l++) {
     const PetscScalar k = PetscSqrtScalar(PETSC_i * omega * MU * p->sigma[l]);
-    if (l > 0 && eq == MT_1D_EQUATION_H) dH *= p->sigma[l] / p->sigma[l - 1];
+    if (l > 0) dH *= p->sigma[l] / p->sigma[l - 1];
     if (z >= p->z[l] && z <= p->z[l + 1]) {
       const PetscReal d = z - p->z[l];
       Hz                = H * PetscCosComplex(k * d) + dH / k * PetscSinComplex(k * d);
@@ -76,37 +74,33 @@ static PetscScalar exact_h(const Mt1DProfile *p, Mt1DEquation eq, PetscReal omeg
  *
  * @param[in] f      1D field.
  * @param[in] p      1D profile.
- * @param[in] eq     1D equation.
  * @param[in] omega  Angular frequency (rad/s).
  *
  * @return PetscReal Maximum error.
  */
-static PetscReal field_error(const Mt1DField *f, const Mt1DProfile *p, Mt1DEquation eq, PetscReal omega) {
+static PetscReal field_error(const Mt1DField *f, const Mt1DProfile *p, PetscReal omega) {
   PetscReal err = 0.0;
-  for (PetscInt i = 0; i < f->numNodes; i++) err = PetscMax(err, PetscAbsScalar(f->H[i] - exact_h(p, eq, omega, f->z[i])));
+  for (PetscInt i = 0; i < f->numNodes; i++) err = PetscMax(err, PetscAbsScalar(f->H[i] - exact_h(p, omega, f->z[i])));
   return err;
 }
 
 /**
  * @brief Checks the 1D solve and its convergence under refinement.
- *
- * @param[in] eq   1D equation.
- * @param[in] tag  Label of the failure messages.
  */
-static void check_solve(Mt1DEquation eq, const char *tag) {
+static void check_solve(void) {
+  const char     *tag = "1D";
   Mt1DProfile     p;
   Mt1DField       f10, f20;
   MtParams        mtParams;
   const PetscReal omega = 2.0 * PETSC_PI * 1.0;
 
-  p.numLayers         = 3;
-  p.z                 = (PetscReal *)modelZ;
-  p.sigma             = (PetscReal *)modelSigma;
-  p.h                 = (PetscReal *)modelH;
-  mtParams.frequency  = 1.0;
-  mtParams.equation1D = eq;
+  p.numLayers        = 3;
+  p.z                = (PetscReal *)modelZ;
+  p.sigma            = (PetscReal *)modelSigma;
+  p.h                = (PetscReal *)modelH;
+  mtParams.frequency = 1.0;
 
-  mtParams.refine1D = 10;
+  mtParams.refine1D = MT_1D_REFINE;
   PetscCallAbort(PETSC_COMM_SELF, solveMt1D(&p, &mtParams, &f10));
   mtParams.refine1D = 20;
   PetscCallAbort(PETSC_COMM_SELF, solveMt1D(&p, &mtParams, &f20));
@@ -123,8 +117,8 @@ static void check_solve(Mt1DEquation eq, const char *tag) {
     PT_CHECK(found, "[%s] no node at interface z = %g", tag, modelZ[l]);
   }
 
-  const PetscReal e10 = field_error(&f10, &p, eq, omega);
-  const PetscReal e20 = field_error(&f20, &p, eq, omega);
+  const PetscReal e10 = field_error(&f10, &p, omega);
+  const PetscReal e20 = field_error(&f20, &p, omega);
   PT_CHECK(e10 < 1e-3, "[%s] max |H - H_exact| = %.3e at refine 10", tag, e10);
   PT_CHECK(e10 / e20 > 3.5 && e10 / e20 < 4.5, "[%s] convergence ratio %.3f (expected ~4)", tag, e10 / e20);
   PetscCallAbort(PETSC_COMM_WORLD, PetscPrintf(PETSC_COMM_WORLD, "[%s] max error refine 10: %.3e, refine 20: %.3e, ratio %.2f\n", tag,
@@ -143,30 +137,6 @@ static void check_solve(Mt1DEquation eq, const char *tag) {
 
   PetscCallAbort(PETSC_COMM_SELF, destroyMt1DField(&f10));
   PetscCallAbort(PETSC_COMM_SELF, destroyMt1DField(&f20));
-}
-
-/**
- * @brief Checks that the paper and h equations give different fields on a
- *        layered profile.
- */
-static void check_equations_differ(void) {
-  Mt1DProfile     p;
-  Mt1DField       fp, fh;
-  MtParams        mtParams = {.frequency = 1.0, .refine1D = 10, .equation1D = MT_1D_EQUATION_PAPER};
-  const PetscReal omega    = 2.0 * PETSC_PI * 1.0;
-
-  p.numLayers = 3;
-  p.z         = (PetscReal *)modelZ;
-  p.sigma     = (PetscReal *)modelSigma;
-  p.h         = (PetscReal *)modelH;
-  PetscCallAbort(PETSC_COMM_SELF, solveMt1D(&p, &mtParams, &fp));
-  mtParams.equation1D = MT_1D_EQUATION_H;
-  PetscCallAbort(PETSC_COMM_SELF, solveMt1D(&p, &mtParams, &fh));
-  PetscReal diff = 0.0;
-  for (PetscInt i = 0; i < fp.numNodes; i++) diff = PetscMax(diff, PetscAbsScalar(fp.H[i] - fh.H[i]));
-  PT_CHECK(diff > 1e-2, "paper and h equations coincide on a layered model (max diff %.3e)", diff);
-  PetscCallAbort(PETSC_COMM_SELF, destroyMt1DField(&fp));
-  PetscCallAbort(PETSC_COMM_SELF, destroyMt1DField(&fh));
 }
 
 /**
@@ -330,9 +300,7 @@ int main(int argc, char **argv) {
   PetscCall(PetscInitialize(&argc, &argv, NULL, NULL));
   PetscCallMPI(MPI_Comm_rank(PETSC_COMM_WORLD, &rank));
 
-  check_solve(MT_1D_EQUATION_PAPER, "paper");
-  check_solve(MT_1D_EQUATION_H, "h");
-  check_equations_differ();
+  check_solve();
   check_box();
   check_not_a_box();
 

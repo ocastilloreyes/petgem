@@ -2,12 +2,8 @@
 """
 PETGEM inversion-result analyzer, MULTI-BODY - general CLI utility.
 
-The companion of ``examples/im_csem_block/scripts/analyze_inversion.py``, for true
-models made of SEVERAL targets that may be conductive *or* resistive relative
-to the background - a checkerboard, a block pair, a layered set of bodies. The
-im_csem_block analyzer assumes one conductor and reduces the whole earth to a single
-``rho < thr`` population, which merges neighboring targets and cannot see a
-resistor at all.
+For true models made of several targets, conductive or resistive relative to the
+background.
 
 Reported per body, inside that body's own search region:
 
@@ -20,12 +16,14 @@ Reported once for the model:
 
     - initial / final data misfit (RMS), step counts and termination reason
     - background resistivity (median over the earth)
+    - wrong-sign cells: cells inside a true box past the detection threshold
+      of the other polarity (below the conductor threshold in a resistor,
+      above the resistor threshold in a conductor)
     - PASS / FAIL against the documented tolerances
 
-The tool is problem-independent: the bodies, their search regions, the
-detection thresholds and the acceptance tolerances all come from a reference
-JSON (see examples/im_csem_checkerboard/reference/reference_metrics.json), so it works for any
-multi-target CSEM inversion example.
+The bodies, their search regions, the detection thresholds and the acceptance
+tolerances come from a reference JSON (see
+examples/im_csem_checkerboard/reference/reference_metrics.json).
 
 Reference JSON schema (only the keys this tool reads)::
 
@@ -45,6 +43,7 @@ Reference JSON schema (only the keys this tool reads)::
       "tolerances": {
         "final_rms_max": 1.05,
         "background_ohm_m_pct": 2.0,
+        "wrong_sign_cells_max": 0,
         "lateral_offset_m_max": 100.0,             # global default
         "bodies": {"C1": {"mean_ohm_m_range": [...],   # carries the amplitude check
                           "peak_ohm_m_range": [...],
@@ -53,9 +52,8 @@ Reference JSON schema (only the keys this tool reads)::
       }
     }
 
-``search_box_m`` is what separates the bodies: give each one a region that
-contains it and no other, so a smeared reconstruction is still attributed to
-the right target. For a checkerboard the natural choice is the quadrant.
+``search_box_m`` must contain its body and no other (checkerboard: the
+quadrant).
 
 Inputs it reads from the run directory are the same as the im_csem_block analyzer -
 the .h5 carrying /rms_history, and snapshots/iter*_r*.vtu.
@@ -89,7 +87,7 @@ def _body_metrics(body, cx, cy, cz, rho, vol, earth, thr_cond, thr_res):
     The anomaly cells are those in the body's search region that cross the
     detection threshold on the body's own side of the background. Their
     centroid is weighted by volume x contrast, which is 1/rho for a conductor
-    and rho for a resistor - in both cases "more anomalous" pulls harder.
+    and rho for a resistor.
     """
     resistor = body["polarity"] == "resistor"
     search = earth & _inside(cx, cy, cz, body["search_box_m"])
@@ -98,6 +96,11 @@ def _body_metrics(body, cx, cy, cz, rho, vol, earth, thr_cond, thr_res):
            "true_rho": float(body["resistivity_ohm_m"]),
            "true_centroid": np.array([np.mean(body["box_m"][axis])
                                       for axis in ("x", "y", "z")])}
+    # Cells of the true box past the detection threshold of the other polarity
+    inside = earth & truth
+    wrong = (rho[inside] < thr_cond) if resistor else (rho[inside] > thr_res)
+    out["cells"] = int(inside.sum())
+    out["wrong_sign"] = int(wrong.sum())
     if not search.any():
         out.update(peak=np.nan, mean=np.nan, centroid=np.full(3, np.nan),
                    volume=0.0, frac_box=0.0, lat_off=np.nan, ver_off=np.nan,
@@ -106,8 +109,7 @@ def _body_metrics(body, cx, cy, cz, rho, vol, earth, thr_cond, thr_res):
 
     r = rho[search]
     out["peak"] = float(r.max() if resistor else r.min())
-    # Volume-weighted geometric mean over the TRUE body box. It carries the
-    # amplitude tolerance; the peak is a single-cell extremum.
+    # Volume-weighted geometric mean over the true body box
     out["mean"] = float(10.0 ** np.average(np.log10(rho[truth]),
                                            weights=vol[truth])) if truth.any() else np.nan
     hit = search & ((rho > thr_res) if resistor else (rho < thr_cond))
@@ -158,6 +160,8 @@ def main():
     bg_med = float(np.median(rho[earth]))
     res = [_body_metrics(body, cx, cy, cz, rho, vol, earth, thr_cond, thr_res)
            for body in bodies]
+    wrong_sign = sum(result["wrong_sign"] for result in res)
+    body_cells = sum(result["cells"] for result in res)
 
     checks = []
 
@@ -206,6 +210,7 @@ def main():
     print("    (vertical offset > 0 = recovered shallower than true; z is negative down)")
     print("    (peak = single-cell extremum in the quadrant; mean = volume-weighted "
           "over the true box)")
+    print(f"    wrong-sign cells  = {wrong_sign} of the {body_cells} inside the true boxes")
 
     print("\nAcceptance checks")
     if rmsf is not None and "final_rms_max" in tol:
@@ -215,9 +220,11 @@ def main():
         p = abs(bg_med - tm["background_ohm_m"]) / tm["background_ohm_m"] * 100
         chk("background resistivity", p <= tol["background_ohm_m_pct"],
             f"{bg_med:.1f} ohm.m ({p:.1f}% off {tm['background_ohm_m']})")
+    if "wrong_sign_cells_max" in tol:
+        chk("wrong-sign cells", wrong_sign <= tol["wrong_sign_cells_max"],
+            f"{wrong_sign} <= {tol['wrong_sign_cells_max']} of {body_cells}")
     for result in res:
-        # Polarity first: a checkerboard is only resolved if every target comes
-        # back with the right sign and none of them leaks into its neighbors.
+        # Polarity
         chk(f"{result['name']}: {result['polarity']} detected", result["detected"],
             f"peak {result['peak']:.2f} ohm.m in its search region")
         t = btol.get(result["name"], {})
@@ -235,9 +242,7 @@ def main():
             lo, hi = t["volume_m3_range"]
             chk(f"{result['name']}: anomaly volume", bool(lo <= result["volume"] <= hi),
                 f"{result['volume']:.2e} in [{lo:.1e}, {hi:.1e}] m^3")
-        # A per-body bound overrides the global one: a body recovered as a few
-        # tens of cells has a correspondingly noisy centroid, and holding it to
-        # the same bound as a well-resolved one measures noise, not position.
+        # A per-body bound overrides the global one
         lmax = t.get("lateral_offset_m_max", tol.get("lateral_offset_m_max"))
         if lmax is not None and result["detected"]:
             chk(f"{result['name']}: lateral localization",

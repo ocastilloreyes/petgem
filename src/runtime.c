@@ -5,7 +5,8 @@
  *
  * Description:
  * Run scaffolding shared by the PETGEM kernels: PETSc start-up, timed log
- * stages (with optional Extrae events) and the common run-report sections.
+ * stages with their Extrae phase events (trace.h) and the common run-report
+ * sections.
  */
 
 /* C libraries */
@@ -14,34 +15,16 @@
 
 /* PETGEM functions */
 #include "common.h"
+#include "inversion.h"
+#include "io.h"
 #include "runtime.h"
+#include "teams.h"
+#include "trace.h"
 #include "version.h"
 
-/* Extrae library for performance analysis */
-#ifdef USE_EXTRAE
-#include "extrae_user_events.h"
-#endif
-
-#define EXTRAE_EVENT_TYPE  1000
-#define EXTRAE_INIT        1
-#define EXTRAE_HEADER      2
-#define EXTRAE_FIRST_PHASE 3
-#define EXTRAE_SUMMARY     9
-
-/**
- * @brief Emits an Extrae event of type EXTRAE_EVENT_TYPE.
- *
- * No-op unless built with USE_EXTRAE.
- *
- * @param[in] value  Event value; 0 closes the current event.
- */
-static void extraeEvent(int value) {
-#ifdef USE_EXTRAE
-  Extrae_event(EXTRAE_EVENT_TYPE, value);
-#else
-  (void)value;
-#endif
-}
+/* Extrae phase of each KernelPhase */
+static const TracePhase phaseEvent[NUM_PHASES] = {TRACE_PHASE_PARSE,    TRACE_PHASE_LOAD,  TRACE_PHASE_GRID,
+                                                  TRACE_PHASE_ASSEMBLY, TRACE_PHASE_SOLVE, TRACE_PHASE_OUTPUT};
 
 /**
  * @brief Returns PETSC_TRUE when argv[1] is --version.
@@ -66,20 +49,46 @@ int printVersion(void) {
 PetscErrorCode beginKernelRun(int *argc, char ***argv, const char help[], const char *name, const char *outputStage, KernelRun *run) {
   PetscFunctionBeginUser;
 
-  const char *stageNames[NUM_PHASES] = {"Read parameters", "Load input bundle", "Setup grid", "Assembly", "Linear solve", outputStage};
+  PetgemTeamUnits units = PETGEM_TEAM_UNITS_NONE;
 
-  extraeEvent(EXTRAE_INIT);
+  if (strcmp(name, "im.csem") == 0)
+    units = PETGEM_TEAM_UNITS_FREQUENCIES;
+  else if (strcmp(name, "im.mt") == 0)
+    units = PETGEM_TEAM_UNITS_MT_FREQUENCIES;
+  else if (strcmp(name, "fm.tdcsem") == 0)
+    units = PETGEM_TEAM_UNITS_TRANSMITTERS;
+  if (petgemTeamsInitialize(argc, argv, units)) return PETSC_ERR_ARG_WRONG;
   PetscCall(PetscInitialize(argc, argv, NULL, help));
+  traceDefineEvents();
+  traceEvent(TRACE_TYPE_PHASE, TRACE_PHASE_INIT);
+  PetscCall(petgemTeamsSetup());
+  PetscCheck(petgemTeams()->numTeams == 1 || units != PETGEM_TEAM_UNITS_NONE, PETSC_COMM_WORLD, PETSC_ERR_SUP,
+             "%s does not support -petgem_teams > 1", name);
+  traceEvent(TRACE_TYPE_TEAM, (unsigned long long)(petgemTeams()->teamId + 1));
   PetscCall(PetscMemzero(run, sizeof(*run)));
   run->name        = name;
   run->outputStage = outputStage;
   PetscCall(PetscOptionsHasHelp(NULL, &run->helpRequested));
-  for (PetscInt p = 0; p < NUM_PHASES; p++) PetscCall(PetscLogStageRegister(stageNames[p], &run->stage[p]));
-  extraeEvent(0);
+  for (PetscInt p = 0; p < NUM_PHASES; p++)
+    PetscCall(PetscLogStageRegister(p == PHASE_OUTPUT ? outputStage : traceLabel(TRACE_TYPE_PHASE, phaseEvent[p]), &run->stage[p]));
+  traceEvent(TRACE_TYPE_PHASE, TRACE_PHASE_END);
 
-  extraeEvent(EXTRAE_HEADER);
+  traceEvent(TRACE_TYPE_PHASE, TRACE_PHASE_HEADER);
   if (!run->helpRequested) PetscCall(printHeader(name));
-  extraeEvent(0);
+  if (!run->helpRequested && petgemTeams()->numUnits > 0) {
+    const char *unitNames[] = {"work units", "frequencies", "frequencies", "transmitters"};
+    int         worldSize;
+
+    PetscCallMPI(MPI_Comm_size(MPI_COMM_WORLD, &worldSize));
+    PetscCall(logKvf(PETSC_COMM_WORLD, "Teams (auto)", "%d x %d ranks (largest divisor of %d ranks <= %d %s; >= %d ranks per team)",
+                     petgemTeams()->numTeams, worldSize / petgemTeams()->numTeams, worldSize, petgemTeams()->numUnits,
+                     unitNames[petgemTeams()->units], petgemTeams()->minRanks));
+  }
+  if (!run->helpRequested && !petgemTeams()->aligned)
+    PetscCall(logWarning(
+        PETSC_COMM_WORLD,
+        "A socket holds ranks of more than one team: use whole sockets per team (srun --distribution=block:block --hint=nomultithread)"));
+  traceEvent(TRACE_TYPE_PHASE, TRACE_PHASE_END);
 
   PetscFunctionReturn(PETSC_SUCCESS);
 }
@@ -89,7 +98,7 @@ PetscErrorCode beginKernelRun(int *argc, char ***argv, const char help[], const 
  */
 PetscErrorCode beginPhase(KernelRun *run, KernelPhase phase) {
   PetscFunctionBeginUser;
-  extraeEvent(EXTRAE_FIRST_PHASE + (int)phase);
+  traceEvent(TRACE_TYPE_PHASE, phaseEvent[phase]);
   PetscCall(PetscLogStagePush(run->stage[phase]));
   PetscCall(PetscTime(&run->start));
   PetscFunctionReturn(PETSC_SUCCESS);
@@ -104,29 +113,30 @@ PetscErrorCode endPhase(KernelRun *run, KernelPhase phase) {
   PetscCall(PetscTime(&now));
   run->elapsed[phase] += now - run->start;
   PetscCall(PetscLogStagePop());
-  extraeEvent(0);
+  traceEvent(TRACE_TYPE_PHASE, TRACE_PHASE_END);
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
 /**
- * @brief Ends a -help run: prints the usage tip and finalizes PETSc.
+ * @brief Ends a -help run: prints the usage tip and finalizes PETSc (and MPI when PETGEM initialized it).
  */
 PetscErrorCode endHelpRun(const KernelRun *run) {
   PetscFunctionBeginUser;
   PetscCall(PetscPrintf(PETSC_COMM_WORLD, "\nTip: '%s -help intro' shows the concise usage summary.\n", run->name));
-  PetscCall(PetscFinalize());
+  PetscCall((PetscErrorCode)petgemTeamsFinalize());
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
 /**
- * @brief Prints the timers and the closing banner.
+ * @brief Prints the timers, the peak memory and the closing banner.
  */
 PetscErrorCode printRunSummary(const char *const labels[], const PetscLogDouble times[], PetscInt n) {
   PetscFunctionBeginUser;
-  extraeEvent(EXTRAE_SUMMARY);
+  traceEvent(TRACE_TYPE_PHASE, TRACE_PHASE_SUMMARY);
   PetscCall(printTimers(labels, times, n));
+  PetscCall(printPeakMemory());
   PetscCall(printFooter());
-  extraeEvent(0);
+  traceEvent(TRACE_TYPE_PHASE, TRACE_PHASE_END);
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
@@ -151,42 +161,84 @@ PetscErrorCode printForwardSummary(const KernelRun *run) {
 }
 
 /**
- * @brief Prints the "Assembly" section: operator type and right-hand
- *        sides.
- */
-PetscErrorCode logAssembly(MPI_Comm comm, Mat A, PetscInt numRhs) {
-  PetscFunctionBeginUser;
-  MatType type;
-  PetscCall(MatGetType(A, &type));
-  PetscCall(logSection(comm, "Assembly"));
-  PetscCall(logKvStr(comm, "Matrix type", type));
-  PetscCall(logKvInt(comm, "Right-hand sides", numRhs));
-  PetscFunctionReturn(PETSC_SUCCESS);
-}
-
-/**
- * @brief Prints the "Solve" section: solver name and convergence status.
+ * @brief Prints the "Solve" section: solver name, right-hand sides, setup and
+ *        solve times, KSP iterations and convergence status.
  */
 PetscErrorCode logSolve(MPI_Comm comm, const SolveInfo *info) {
   PetscFunctionBeginUser;
   PetscCall(logSection(comm, "Solve"));
   PetscCall(logKvStr(comm, "Solver", info->solver));
+  PetscCall(logKvInt(comm, "Right-hand sides", info->numRhs));
+  PetscCall(logKvf(comm, "Setup / solve (s)", "%.1f / %.1f", (double)info->tSetup, (double)info->tSolve));
+  PetscCall(logKvInt(comm, "KSP iterations", info->its));
   PetscCall(logKvStr(comm, "Status", info->reason > 0 ? "converged" : KSPConvergedReasons[info->reason]));
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
 /**
- * @brief Prints a receiver-output section: receiver count and output
- *        file.
+ * @brief Prints the "Files" section: input bundle and output file.
  */
-PetscErrorCode logReceiverOutput(MPI_Comm comm, const char *title, const PetgemParams *params, Vec receivers) {
+PetscErrorCode logFiles(MPI_Comm comm, const PetgemParams *params) {
   PetscFunctionBeginUser;
-  PetscInt n;
-  char     outFile[PETSC_MAX_PATH_LEN];
-  PetscCall(VecGetSize(receivers, &n));
+  char outFile[PETSC_MAX_PATH_LEN];
   PetscCall(buildOutputPath(params, ".h5", outFile, sizeof(outFile)));
-  PetscCall(logSection(comm, title));
-  PetscCall(logKvInt(comm, "Number of receivers", n / 3));
+  PetscCall(logSection(comm, "Files"));
+  PetscCall(logKvStr(comm, "Input file", params->inputFile));
   PetscCall(logKvStr(comm, "Output file", outFile));
+  PetscFunctionReturn(PETSC_SUCCESS);
+}
+
+/**
+ * @brief Prints the "Files" section of an inversion: input bundle, output
+ *        file, external observed data, snapshot directory and sensitivity VTU.
+ */
+PetscErrorCode logInversionFiles(const ImParams *imParams) {
+  PetscFunctionBeginUser;
+  MPI_Comm comm = PETSC_COMM_WORLD;
+  char     path[PETSC_MAX_PATH_LEN], name[PETSC_MAX_PATH_LEN];
+
+  PetscCall(logFiles(comm, &imParams->common));
+  if (imParams->observedFile[0] != '\0') PetscCall(logKvStr(comm, "Observed data file", imParams->observedFile));
+  if (imParams->snapshotInterval > 0) {
+    PetscCall(joinPath(imParams->common.outputDirectory, "snapshots", path, sizeof(path)));
+    PetscCall(logKvf(comm, "VTU snapshots", "%s, every %s accepted step(s)", path, formatGroupedInt(imParams->snapshotInterval)));
+  }
+  if (imParams->jacobian) {
+    PetscCall(PetscSNPrintf(name, sizeof(name), "%s_sensitivity.pvtu", imParams->common.outputFilename));
+    PetscCall(joinPath(imParams->common.outputDirectory, name, path, sizeof(path)));
+    PetscCall(logKvStr(comm, "Sensitivity VTU", path));
+  }
+  PetscFunctionReturn(PETSC_SUCCESS);
+}
+
+/**
+ * @brief Prints the "Solve" section of an inversion, the timers, the peak
+ *        memory and the closing banner.
+ */
+PetscErrorCode printInversionSummary(const KernelRun *run, const ImParams *imParams, const InversionStats *stats, const char *solves) {
+  PetscFunctionBeginUser;
+  MPI_Comm             comm      = PETSC_COMM_WORLD;
+  const PetscBool      multiTeam = (PetscBool)(petgemTeams()->numTeams > 1);
+  const char *const    labels[]  = {"Load + grid",
+                                    "Setup",
+                                    "Assembly",
+                                    "Linear solve",
+                                imParams->jacobian ? "Jacobian products" : "Gradient + L-BFGS",
+                                multiTeam ? "Team synchronization" : "Output",
+                                    "Output"};
+  const PetscLogDouble times[]   = {setupTime(run), stats->tSetup,    stats->tAssembly,
+                                    stats->tSolver, stats->tGradient, multiTeam ? stats->tTeamWait : stats->tOutput,
+                                    stats->tOutput};
+
+  PetscCall(logSection(comm, "Solve"));
+  PetscCall(logKvStr(comm, "Solver", stats->solver));
+  PetscCall(logKvInt(comm, "Right-hand sides", stats->numRhs));
+  PetscCall(logKvf(comm, "Linear solves", "%s (%s)", formatGroupedInt(stats->numSolves), solves));
+  PetscCall(logKvStr(comm, "Operator setups", formatGroupedInt(stats->numOperators)));
+  if (stats->numPrecond > 0)
+    PetscCall(
+        logKvf(comm, "L-BFGS H0 solves", "%s (%" PetscInt_FMT " estimates)", formatGroupedInt(stats->numPrecondSolves), stats->numPrecond));
+  PetscCall(logKvStr(comm, "Status", stats->failReason == 0 ? "converged" : KSPConvergedReasons[stats->failReason]));
+  PetscCall(printRunSummary(labels, times, multiTeam ? 7 : 6));
   PetscFunctionReturn(PETSC_SUCCESS);
 }

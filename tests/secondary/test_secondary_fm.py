@@ -72,7 +72,7 @@ def test_model_background_reproduces_total(fm, h5py_mod):
     secondary = load_fields(h5py_mod, model, "secondary_fields")
     assert max(err.values()) < IDENTITY_RTOL, f"total from the secondary formulation against the total field: {err}"
     assert all(np.abs(secondary[c]).max() > 1e-3 * np.abs(t[c]).max() for c in FIELD_COMPONENTS)
-    assert "model, 4 material(s)" in proc.stdout and f"Anomalous cells          = {ANOMALY_CELLS}" in proc.stdout
+    assert "model (4 materials)" in proc.stdout and f"Anomalous cells          = {ANOMALY_CELLS}" in proc.stdout
     with h5py_mod.File(str(model), "r") as f:
         assert f.attrs["formulation"] in ("secondary", b"secondary")
     with h5py_mod.File(str(total), "r") as f:
@@ -98,7 +98,7 @@ def test_layered_background(fm, h5py_mod):
     _, total = fm("total")
     _, model = fm("model", ["-csem_formulation", "secondary", "-csem_primary", "model"])
     proc, layered = fm("layered", ["-csem_formulation", "secondary"])
-    assert "layered, 2 layer(s)" in proc.stdout and "WARNING" not in proc.stdout
+    assert "layered (2 layers)" in proc.stdout and "WARNING" not in proc.stdout
     assert f"Anomalous cells          = {ANOMALY_CELLS}" in proc.stdout
 
     sec = _max_rel(load_fields(h5py_mod, layered, "secondary_fields"), load_fields(h5py_mod, model, "secondary_fields"))

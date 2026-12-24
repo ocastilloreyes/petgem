@@ -131,6 +131,36 @@ PetscErrorCode evaluateLayeredDipole(const LayeredDipole *dipole, PetscInt numPo
                                      PetscScalar E[], PetscScalar H[]);
 
 /**
+ * @brief Evaluates E (and optionally H) of a straight wire in a layered model at points.
+ *
+ * The wire carries current from start to end. Each point integrates the
+ * dipoles along the wire with Gauss-Legendre quadrature on pieces shorter
+ * than half its distance to the wire. Points on the wire are an error.
+ *
+ * @param[in]  model      Layered model.
+ * @param[in]  freq       Frequency (Hz).
+ * @param[in]  start      Wire start (m, z up).
+ * @param[in]  end        Wire end (m, z up).
+ * @param[in]  current    Current (A).
+ * @param[in]  numPoints  Number of points.
+ * @param[in]  points     Point coordinates, points[q * 3 + d] (m, z up).
+ * @param[in]  layers     Layer of each point (findLayerOnSide); NULL: findLayer.
+ * @param[out] E          Electric field, E[q * 3 + d] (V/m).
+ * @param[out] H          Magnetic field, H[q * 3 + d] (A/m); NULL to skip.
+ *
+ * @return PetscErrorCode PETSC_SUCCESS on success,
+ *         or a PETSc error code otherwise.
+ *
+ * @note At a distance r from the wire, away from its ends, the galvanic fields
+ *       of the dipoles cancel to about omega mu sigma r^2 of each; the
+ *       relative error of E is that of evaluateLayeredDipole() divided by
+ *       this factor (8e-4 at omega mu sigma r^2 = 1.6e-4).
+ */
+PetscErrorCode evaluateLayeredWire(const LayeredModel *model, PetscReal freq, const PetscReal start[3], const PetscReal end[3],
+                                   PetscReal current, PetscInt numPoints, const PetscReal points[], const PetscInt layers[],
+                                   PetscScalar E[], PetscScalar H[]);
+
+/**
  * @brief Frees a dipole created by createLayeredDipole().
  *
  * @param[in,out] dipole  Dipole.

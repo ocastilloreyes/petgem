@@ -17,10 +17,12 @@
 #include "csem.h"
 #include "fem.h"
 #include "grid.h"
+#include "teams.h"
 #include "io.h"
 #include "receiver_interp.h"
 #include "solver.h"
 #include "tdcsem.h"
+#include "trace.h"
 
 /** @brief simulation_type tag of fm.tdcsem products. */
 #define PETGEM_SIM_TDCSEM "fm.tdcsem"
@@ -147,26 +149,17 @@ PetscErrorCode readTdParams(TdParams *td) {
 PetscErrorCode loadTdSettings(const PetgemParams *params, CsemSourceSet *sources, TdParams *td) {
   PetscFunctionBeginUser;
 
-  const char    *names[] = {"position", "current", "length", "dipAngle", "azimuthAngle"};
-  const PetscInt width[] = {3, 1, 1, 1, 1};
-  PetscReal     *cols[5];
-  PetscViewer    viewer;
-  Vec            v;
-  PetscInt       n, numSources = 0;
+  PetscViewer viewer;
+  Vec         v;
+  PetscInt    n, numRows;
+  PetscReal  *rows;
+
+  PetscCall(loadSourceRows(params->inputFile, &numRows, &rows));
+  PetscCall(createCsemSourceSet(params->inputFile, numRows, rows, sources));
+  PetscCall(PetscFree(rows));
+  sources->freq = 0.0;
 
   PetscCall(PetscViewerHDF5Open(PETSC_COMM_SELF, params->inputFile, FILE_MODE_READ, &viewer));
-  PetscCall(PetscViewerHDF5PushGroup(viewer, "/sources"));
-  for (PetscInt i = 0; i < 5; i++) {
-    PetscCall(loadSerialVec(viewer, names[i], &v));
-    PetscCall(copyRealArray(v, &n, &cols[i]));
-    PetscCall(VecDestroy(&v));
-    if (i == 0) numSources = n / width[0];
-    PetscCheck(n == numSources * width[i], PETSC_COMM_SELF, PETSC_ERR_FILE_UNEXPECTED,
-               "%s: /sources/%s has %" PetscInt_FMT " entries, expected %" PetscInt_FMT, params->inputFile, names[i], n / width[i],
-               numSources);
-  }
-  PetscCall(PetscViewerHDF5PopGroup(viewer));
-
   PetscCall(PetscViewerHDF5PushGroup(viewer, "/tdcsem"));
   PetscCall(loadSerialVec(viewer, "time", &v));
   PetscCall(copyRealArray(v, &td->numSamples, &td->time));
@@ -176,20 +169,6 @@ PetscErrorCode loadTdSettings(const PetgemParams *params, CsemSourceSet *sources
   PetscCall(VecDestroy(&v));
   PetscCall(PetscViewerHDF5PopGroup(viewer));
   PetscCall(PetscViewerDestroy(&viewer));
-
-  PetscCheck(numSources > 0, PETSC_COMM_SELF, PETSC_ERR_FILE_UNEXPECTED, "%s: /sources is empty", params->inputFile);
-  sources->freq       = 0.0;
-  sources->numSources = numSources;
-  PetscCall(PetscMalloc1(numSources, &sources->sourceArray));
-  for (PetscInt j = 0; j < numSources; j++) {
-    CsemSource *s = &sources->sourceArray[j];
-    for (PetscInt d = 0; d < NUM_DIMENSIONS; d++) s->position[d] = cols[0][NUM_DIMENSIONS * j + d];
-    s->current      = cols[1][j];
-    s->length       = cols[2][j];
-    s->dipAngle     = cols[3][j];
-    s->azimuthAngle = cols[4][j];
-  }
-  for (PetscInt i = 0; i < 5; i++) PetscCall(PetscFree(cols[i]));
 
   PetscCheck(n == td->numSamples, PETSC_COMM_SELF, PETSC_ERR_FILE_UNEXPECTED,
              "%s: /tdcsem/waveform has %" PetscInt_FMT " samples, /tdcsem/time has %" PetscInt_FMT, params->inputFile, n, td->numSamples);
@@ -221,24 +200,15 @@ PetscErrorCode destroyTdParams(TdParams *td) {
 }
 
 /**
- * @brief Prints the "CSEM source(s)" and "Time stepping" sections of the run report.
+ * @brief Prints the "CSEM sources" and "Time stepping" sections of the run report.
  */
 PetscErrorCode logTdSetup(const CsemSourceSet *sources, const TdParams *td) {
   PetscFunctionBeginUser;
 
   MPI_Comm comm = PETSC_COMM_WORLD;
 
-  PetscCall(logSection(comm, sources->numSources == 1 ? "CSEM source" : "CSEM sources"));
-  PetscCall(logKvInt(comm, "Number of sources", sources->numSources));
-  for (PetscInt i = 0; i < sources->numSources; i++) {
-    const CsemSource *s = &sources->sourceArray[i];
-    PetscCall(PetscPrintf(comm, "   Source %" PetscInt_FMT ":\n", i + 1));
-    PetscCall(PetscPrintf(comm, "     %-22s = (%s, %s, %s)\n", "Position (m)", formatReal(s->position[0]), formatReal(s->position[1]),
-                          formatReal(s->position[2])));
-    PetscCall(PetscPrintf(comm, "     %-22s = %s\n", "Current (A)", formatReal(s->current)));
-    PetscCall(PetscPrintf(comm, "     %-22s = %s\n", "Length (m)", formatReal(s->length)));
-    PetscCall(PetscPrintf(comm, "     %-22s = %s / %s\n", "Dip / azimuth (deg)", formatReal(s->dipAngle), formatReal(s->azimuthAngle)));
-  }
+  PetscCall(logSection(comm, "CSEM sources"));
+  PetscCall(logCsemTransmitters(sources));
 
   PetscCall(logSection(comm, "Time stepping"));
   PetscCall(logKvStr(comm, "Scheme", td->scheme == TD_SCHEME_BDF2 ? "BDF2" : "backward Euler"));
@@ -492,7 +462,12 @@ PetscErrorCode computeTdDcField(TdCharge *charge, Mat Ms, Mat B0, PetscReal s, M
     PetscCall(KSPSolve(charge->ksp, charge->rhs, charge->phi));
     PetscCall(KSPGetIterationNumber(charge->ksp, &its));
     PetscCall(KSPGetConvergedReason(charge->ksp, &reason));
-    PetscCheck(reason > 0, PetscObjectComm((PetscObject)Ms), PETSC_ERR_NOT_CONVERGED, "DC field failed: %s", KSPConvergedReasons[reason]);
+    if (reason < 0) {
+      char text[256];
+
+      PetscCall(describeKspReason(charge->ksp, text, sizeof(text)));
+      SETERRQ(PetscObjectComm((PetscObject)Ms), PETSC_ERR_NOT_CONVERGED, "DC field failed: %s", text);
+    }
     charge->its += its;
     PetscCall(MatDenseGetColumnVecWrite(E, i, &x));
     PetscCall(MatMult(charge->Gi, charge->phi, x));
@@ -591,6 +566,7 @@ PetscErrorCode advanceTdStep(const TdStepper *stepper, Mat Ms, Mat B0, const TdP
   PetscInt           numRhs, its;
   KSPConvergedReason reason;
 
+  traceBeginOperation(TRACE_OP_RHS);
   PetscCall(MatCopy(E0, Enext, SAME_NONZERO_PATTERN));
   PetscCall(MatScale(Enext, a[1]));
   if (a[2] != 0.0) PetscCall(MatAXPY(Enext, a[2], E1, SAME_NONZERO_PATTERN));
@@ -605,12 +581,22 @@ PetscErrorCode advanceTdStep(const TdStepper *stepper, Mat Ms, Mat B0, const TdP
   }
   PetscCall(MatScale(R, -MU / dt));
   if (ds != 0.0) PetscCall(MatAXPY(R, ds / dt, B0, SAME_NONZERO_PATTERN));
+  traceEndOperation();
 
+  traceBeginOperation(TRACE_OP_FORWARD_SOLVE);
   PetscCall(KSPMatSolve(stepper->ksp, R, Enext));
+  traceEndOperation();
   PetscCall(KSPGetIterationNumber(stepper->ksp, &its));
+  traceEvent(TRACE_TYPE_KSP_ITS, (unsigned long long)its);
+  traceEvent(TRACE_TYPE_NUM_RHS, (unsigned long long)numRhs);
   PetscCall(KSPGetConvergedReason(stepper->ksp, &reason));
-  PetscCheck(reason > 0, PetscObjectComm((PetscObject)Ms), PETSC_ERR_NOT_CONVERGED, "Time step at t = %g s (dt = %g s) failed: %s",
-             (double)(t + dt), (double)dt, KSPConvergedReasons[reason]);
+  if (reason < 0) {
+    char text[256];
+
+    PetscCall(describeKspReason(stepper->ksp, text, sizeof(text)));
+    SETERRQ(PetscObjectComm((PetscObject)Ms), PETSC_ERR_NOT_CONVERGED, "Time step at t = %g s (dt = %g s) failed: %s", (double)(t + dt),
+            (double)dt, text);
+  }
   stats->its += its;
 
   PetscFunctionReturn(PETSC_SUCCESS);
@@ -652,6 +638,7 @@ PetscErrorCode recordTdSample(TdOutput *out, Mat E, PetscReal t) {
   }
   out->times[out->numTimes] = t;
 
+  traceBeginOperation(TRACE_OP_INTERPOLATION);
   for (PetscInt i = 0; i < out->numSources; i++) {
     Vec x;
     PetscCall(MatDenseGetColumnVecRead(E, i, &x));
@@ -665,6 +652,7 @@ PetscErrorCode recordTdSample(TdOutput *out, Mat E, PetscReal t) {
       PetscCall(VecRestoreArrayRead(out->fields[comp], &a));
     }
   }
+  traceEndOperation();
   out->numTimes++;
 
   PetscFunctionReturn(PETSC_SUCCESS);
@@ -704,8 +692,6 @@ PetscErrorCode writeTdOutput(const PetgemParams *params, const CsemSourceSet sou
   PetscCall(VecDestroy(&v));
 
   for (PetscInt i = 0; i < sources.numSources; i++) {
-    const CsemSource *s = &sources.sourceArray[i];
-
     /* /sources/src{k}/fields/{Ex..dBzdt}, one row per receiver */
     PetscCall(PetscSNPrintf(groupPath, sizeof(groupPath), "/sources/src%" PetscInt_FMT "/fields", i + 1));
     PetscCall(PetscViewerHDF5PushGroup(viewer, groupPath));
@@ -729,16 +715,61 @@ PetscErrorCode writeTdOutput(const PetgemParams *params, const CsemSourceSet sou
 
     /* /sources/src{k} attributes */
     PetscCall(PetscSNPrintf(groupPath, sizeof(groupPath), "/sources/src%" PetscInt_FMT, i + 1));
-    PetscCall(PetscViewerHDF5WriteAttribute(viewer, groupPath, "x_pos", PETSC_REAL, &s->position[0]));
-    PetscCall(PetscViewerHDF5WriteAttribute(viewer, groupPath, "y_pos", PETSC_REAL, &s->position[1]));
-    PetscCall(PetscViewerHDF5WriteAttribute(viewer, groupPath, "z_pos", PETSC_REAL, &s->position[2]));
-    PetscCall(PetscViewerHDF5WriteAttribute(viewer, groupPath, "current", PETSC_REAL, &s->current));
-    PetscCall(PetscViewerHDF5WriteAttribute(viewer, groupPath, "length", PETSC_REAL, &s->length));
-    PetscCall(PetscViewerHDF5WriteAttribute(viewer, groupPath, "dip_angle", PETSC_REAL, &s->dipAngle));
-    PetscCall(PetscViewerHDF5WriteAttribute(viewer, groupPath, "azimuth_angle", PETSC_REAL, &s->azimuthAngle));
+    PetscCall(writeCsemTransmitterAttributes(viewer, groupPath, &sources, i));
   }
 
   PetscCall(PetscViewerDestroy(&viewer));
+
+  PetscFunctionReturn(PETSC_SUCCESS);
+}
+
+/**
+ * @brief Gathers the time series of the rank teams on team 0.
+ */
+PetscErrorCode gatherTdOutput(TdOutput *out, PetscInt numSources) {
+  PetscFunctionBeginUser;
+
+  const PetgemTeams *teams = petgemTeams();
+  const PetscInt     block = NUM_RECEIVER_FIELDS * out->numLocal;
+  PetscInt           layout[3], lo[3], hi[3], *perTeam = NULL, start, end, total = 0;
+  PetscMPIInt       *counts = NULL, *displs = NULL, sendCount;
+  PetscScalar       *buf = NULL, *full = NULL;
+
+  if (teams->numTeams == 1) PetscFunctionReturn(PETSC_SUCCESS);
+  PetscCall(VecGetOwnershipRange(out->fields[RECV_EX], &start, &end));
+  layout[0] = out->numTimes, layout[1] = start, layout[2] = end;
+  PetscCallMPI(MPI_Allreduce(layout, lo, 3, MPIU_INT, MPI_MIN, teams->peers));
+  PetscCallMPI(MPI_Allreduce(layout, hi, 3, MPIU_INT, MPI_MAX, teams->peers));
+  PetscCheck(lo[0] == hi[0] && lo[1] == hi[1] && lo[2] == hi[2], PETSC_COMM_SELF, PETSC_ERR_PLIB,
+             "Rank teams differ in time samples (%" PetscInt_FMT "..%" PetscInt_FMT ") or receiver rows", lo[0], hi[0]);
+  PetscCall(PetscMPIIntCast(out->numTimes * out->numSources * block, &sendCount));
+  if (teams->teamId == 0) PetscCall(PetscMalloc3(teams->numTeams, &perTeam, teams->numTeams, &counts, teams->numTeams, &displs));
+  PetscCallMPI(MPI_Gather(&out->numSources, 1, MPIU_INT, perTeam, 1, MPIU_INT, 0, teams->peers));
+  if (teams->teamId == 0) {
+    for (int g = 0; g < teams->numTeams; g++) {
+      PetscCall(PetscMPIIntCast(total * out->numTimes * block, &displs[g]));
+      PetscCall(PetscMPIIntCast(perTeam[g] * out->numTimes * block, &counts[g]));
+      total += perTeam[g];
+    }
+    PetscCheck(total == numSources, PETSC_COMM_SELF, PETSC_ERR_PLIB,
+               "Rank teams hold %" PetscInt_FMT " transmitters, expected %" PetscInt_FMT, total, numSources);
+    PetscCall(PetscMalloc1(numSources * out->numTimes * block, &buf));
+    PetscCall(PetscMalloc1(numSources * out->numTimes * block, &full));
+  }
+  PetscCallMPI(MPI_Gatherv(out->history, sendCount, MPIU_SCALAR, buf, counts, displs, MPIU_SCALAR, 0, teams->peers));
+  if (teams->teamId == 0) {
+    /* buf: [team][time][transmitter of the team][field][receiver] -> full: [time][transmitter][field][receiver] */
+    for (int g = 0, first = 0; g < teams->numTeams; first += (int)perTeam[g], g++) {
+      for (PetscInt j = 0; j < out->numTimes; j++)
+        PetscCall(PetscArraycpy(&full[(j * numSources + first) * block], &buf[displs[g] + j * perTeam[g] * block], perTeam[g] * block));
+    }
+    PetscCall(PetscFree(out->history));
+    out->history    = full;
+    out->numSources = numSources;
+    out->capacity   = out->numTimes;
+    PetscCall(PetscFree(buf));
+    PetscCall(PetscFree3(perTeam, counts, displs));
+  }
 
   PetscFunctionReturn(PETSC_SUCCESS);
 }

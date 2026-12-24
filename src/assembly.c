@@ -17,6 +17,7 @@
 #include "constants.h"
 #include "fem.h"
 #include "grid.h"
+#include "trace.h"
 
 /**
  * @brief Verifies that a cell's discrete gradient lies in the stiffness kernel.
@@ -25,13 +26,13 @@
  * m x m elemental stiffness (Ke) and G the m x n discrete gradient (both
  * row-major), it forms every entry of the product M·G and reports, via a printed
  * message, any (i, j) whose value is not within PETSC_SMALL of zero. It is a
- * read-only diagnostic: no matrix is modified and a non-zero product does not
+ * read-only diagnostic: no matrix is modified and a nonzero product does not
  * abort the run.
  *
  * @param[in] M  Elemental stiffness matrix Ke (m x m, row-major).
  * @param[in] G  Discrete gradient block (m x n, row-major).
- * @param[in] m  Number of H(curl) DOFs per cell (rows of M and G).
- * @param[in] n  Number of H1 DOFs per cell (columns of G).
+ * @param[in] m  Number of H(curl) dofs per cell (rows of M and G).
+ * @param[in] n  Number of H1 dofs per cell (columns of G).
  * @param[in] w  Cell index, used only to label diagnostic messages.
  *
  * @return PetscErrorCode PETSC_SUCCESS on success,
@@ -73,10 +74,10 @@ static PetscErrorCode checkGradientKernel(PetscReal *M, PetscReal *G, PetscInt m
     PetscReal scale = normM * normG;
     PetscReal rel   = (scale > 0) ? worst / scale : worst;
     if (rel > 1e-10)
-      PetscCall(PetscPrintf(PETSC_COMM_SELF,
-                            "gradient kernel: cell %d  worst |K_e G_e| = %.3e at (%d %d)  "
-                            "||K_e|| = %.3e  ||G_e|| = %.3e  relative = %.3e\n",
-                            (int)w, (double)worst, (int)wi, (int)wj, (double)normM, (double)normG, (double)rel));
+      PetscCall(logWarning(PETSC_COMM_SELF,
+                           "gradient kernel: cell %d, worst |K_e G_e| = %.3e at (%d %d), "
+                           "||K_e|| = %.3e, ||G_e|| = %.3e, relative = %.3e",
+                           (int)w, (double)worst, (int)wi, (int)wj, (double)normM, (double)normG, (double)rel));
   }
   PetscFunctionReturn(PETSC_SUCCESS);
 }
@@ -195,11 +196,9 @@ static PetscErrorCode gradientRankTestEig(MPI_Comm comm, Mat G) {
  * @brief Column-space mask that is 0 on boundary H1 dofs and 1 on interior ones.
  *
  * H(curl) carries Dirichlet conditions on the "Boundary" label (grid.c, one BC
- * field), so boundary edge dofs are removed; the H1 column space has no BC, so
- * every vertex/edge/face nodal dof is a column of G. The gradient of a boundary
- * H1 dof is therefore truncated and pollutes the raw K·G product. Scaling G's
- * columns by this mask isolates the BC-consistent interior residual. The
- * "Boundary" stratum id (100) matches setupNedelecGrid.
+ * field); the H1 column space has no BC, so G has a column for every nodal dof
+ * and the gradient of a boundary H1 dof is truncated. The "Boundary"
+ * stratum id (100) matches setupNedelecGrid.
  *
  * @param[in]  dm               H(curl) DMPlex (source of the "Boundary" label).
  * @param[in]  grid             Grid descriptor (grid.H1dm supplies the section).
@@ -301,7 +300,7 @@ static PetscErrorCode reportGradientBddcStructure(MPI_Comm comm, const Grid *gri
   }
   if (minNnz == PETSC_MAX_INT) minNnz = 0;
 
-  /* Global reduction so the report is one line regardless of rank count. */
+  /* Global reduction */
   PetscInt gmin, gmax, gzero, goff, grows, ghist[16];
   PetscCallMPI(MPI_Allreduce(&minNnz, &gmin, 1, MPIU_INT, MPI_MIN, comm));
   PetscCallMPI(MPI_Allreduce(&maxNnz, &gmax, 1, MPIU_INT, MPI_MAX, comm));
@@ -310,12 +309,8 @@ static PetscErrorCode reportGradientBddcStructure(MPI_Comm comm, const Grid *gri
   PetscCallMPI(MPI_Allreduce(&localRows, &grows, 1, MPIU_INT, MPI_SUM, comm));
   PetscCallMPI(MPI_Allreduce(hist, ghist, 16, MPIU_INT, MPI_SUM, comm));
 
-  /* PCBDDC's per-row Nedelec contract (ii[i+1]-ii[i] == order+1) applies to the
-   * edge DOFs, which are the minimum-nnz rows: 2 endpoints + order-1 interior
-   * nodal DOFs. Face and volume DOF rows legitimately connect to more nodal
-   * DOFs and are not what BDDC checks per row, so they are reported separately
-   * rather than flagged. gedge is the count of order+1 rows (the edge-DOF
-   * class). */
+  /* Rows of edge dofs have order+1 nonzeros; face and volume dof rows have more.
+   * gedge is the count of order+1 rows. */
   PetscInt gedge = ghist[PetscMin(expected, 15)];
   (void)gmax;
   (void)goff;
@@ -394,9 +389,8 @@ static PetscErrorCode reportGradientValidation(MPI_Comm comm, DM dm, const Grid 
   (void)cmin;
   (void)cmax;
 
-  /* (2) Interior De Rham residual R = Acurl·G_int, expect ~machine eps
-   * (curl of a gradient vanishes). Boundary columns are masked out first,
-   * since the H(curl) Dirichlet / H1 no-BC asymmetry pollutes the raw product. */
+  /* (2) Interior De Rham residual R = Acurl·G_int, expect ~machine eps,
+   * with the boundary columns masked out. */
   Mat       AccAij, Gmask, Rint;
   PetscReal rFroInt, aFro, gFroInt, deRham;
 
@@ -591,6 +585,7 @@ PetscErrorCode assembleMaxwellOperator(const DM dm, const Grid *grid, const Vec 
 
   if (G) PetscCall(PetscOptionsHasName(NULL, NULL, "-petgem_validate_gradient", &validate));
 
+  traceBeginOperation(TRACE_OP_INTEGRATION);
   PetscCall(DMSetAdjacency(dm, 0, PETSC_FALSE, PETSC_TRUE));
   PetscCall(DMSetMatrixPreallocateOnly(dm, PETSC_TRUE));
   PetscCall(createOperatorMatrix(dm, KorA));
@@ -638,7 +633,9 @@ PetscErrorCode assembleMaxwellOperator(const DM dm, const Grid *grid, const Vec 
 
     PetscCall(DMPlexRestoreClosureIndices(dm, section, section, i, PETSC_TRUE, &numDofIndices, &dofIndices, NULL, NULL));
   }
+  traceEndOperation();
 
+  traceBeginOperation(TRACE_OP_MAT_ASSEMBLY);
   PetscCall(assembleFinal(*KorA));
   if (Ms) PetscCall(assembleFinal(*Ms));
   if (G) {
@@ -652,6 +649,7 @@ PetscErrorCode assembleMaxwellOperator(const DM dm, const Grid *grid, const Vec 
     PetscCall(reportGradientValidation(PetscObjectComm((PetscObject)dm), dm, grid, Acurl, *G));
     PetscCall(MatDestroy(&Acurl));
   }
+  traceEndOperation();
 
   PetscCall(destroyQuadrature3D(&quadrature3D));
   PetscCall(destroyDenseRows(&Me));
@@ -680,6 +678,7 @@ PetscErrorCode refillMassMatrix(const DM dm, const Grid *grid, const Vec conduct
   Cell           cell;
   PetscInt       numDofIndices, *dofIndices;
 
+  traceBeginOperation(TRACE_OP_MASS_REFILL);
   PetscCall(MatZeroEntries(Ms));
   PetscCall(DMGetLocalSection(dm, &section));
   PetscCall(VecGetDM(conductivity, &dmConductivity));
@@ -694,6 +693,9 @@ PetscErrorCode refillMassMatrix(const DM dm, const Grid *grid, const Vec conduct
   }
 
   PetscCall(PetscFree(buf));
+  traceEndOperation();
+  traceBeginOperation(TRACE_OP_MAT_ASSEMBLY);
   PetscCall(assembleFinal(Ms));
+  traceEndOperation();
   PetscFunctionReturn(PETSC_SUCCESS);
 }

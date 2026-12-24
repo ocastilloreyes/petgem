@@ -4,7 +4,7 @@ Quickstart
 
 This page runs the ``examples/fm_csem_marine`` case and checks the result
 against its reference. You need PETSc with complex scalars, Gmsh and the
-Python packages (see :doc:`install`); the Docker image has all of them.
+Python packages (see :doc:`install`). The Docker image has all of them.
 
 .. code-block:: bash
 
@@ -20,16 +20,16 @@ Python packages (see :doc:`install`); the Docker image has all of them.
    # Compare |Ex| with the reference
    python3 examples/fm_csem_marine/scripts/postprocess.py -tolerance 0.03
 
-``build_bundles.sh`` runs Gmsh and then ``utils/preprocess.py``; open it to see
+``build_bundles.sh`` runs Gmsh and then ``utils/preprocess.py``. Open it to see
 the preprocessing arguments. The solve writes ``outputs/responses_p1.h5``.
 ``postprocess.py`` prints the NRMSD, relative L2 error and MAPE of
 :math:`|E_x|`, saves a figure in ``outputs/`` and exits with a non-zero status
 when the NRMSD is above ``-tolerance``.
 
-The kernel's ``-order`` would override the bundle, but ``postprocess.py``
-takes the order from the bundle to name its input and figure. To run order 2,
-rebuild the bundle and change the output name, which ``configs/params.txt``
-fixes to ``responses_p1``:
+To run order 2, rebuild the bundle at that order. ``configs/params.txt`` sets
+the output name to ``responses_p1``, and ``postprocess.py`` reads
+``responses_p<order>.h5`` with the order of the bundle, so the run sets the
+output name:
 
 .. code-block:: bash
 
@@ -46,5 +46,5 @@ fixes to ``responses_p1``:
 Next steps
 ----------
 - :doc:`overview` - workflow, bundle and kernel options
-- :doc:`fd_examples` - the frequency-domain CSEM cases in detail
+- :ref:`fd-examples` - the frequency-domain CSEM cases in detail
 - :doc:`solver` - choosing the linear solver

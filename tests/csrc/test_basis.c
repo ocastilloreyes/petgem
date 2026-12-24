@@ -6,7 +6,7 @@
  * Description:
  * LEVEL 1 - Basis function tests. Exercises the unchanged reference-element
  * bases (fe_nedelec.c H(curl), fe_nodal.c H1) for a given order (argv[1]):
- *   - DOF-count closed forms (expected polynomial-order behavior);
+ *   - dof-count closed forms (expected polynomial-order behavior);
  *   - H(curl) constant-vector reproduction (the Nedelec partition-of-unity:
  *     sum_m (c . tangent_m) phi_m(x) == c for every constant field c);
  *   - H1 partition of unity (sum_j phi_j == 1) and gradient consistency
@@ -49,7 +49,7 @@ int main(int argc, char **argv) {
   PT_CHECK(feNedelecGetOrder(fe) == order, "Nedelec stored order mismatch");
   PT_CHECK(feNedelecDofCount(order) == dof, "feNedelecDofCount disagrees with handle");
 
-  /* Cache each DOF's defining tangent (used by the reproduction functional). */
+  /* Cache each dof's defining tangent (used by the reproduction functional). */
   PetscReal *tang;
   PetscCall(PetscMalloc1(dof * 3, &tang));
   for (PetscInt m = 0; m < dof; m++) {

@@ -13,8 +13,8 @@ diagnostics:
     - conductor volume
     - PASS / FAIL against documented tolerances
 
-The tool is problem-independent: the true model, the anomaly search box and
-the acceptance tolerances are read from a reference JSON, so it works for any
+The true model, the anomaly search box and the acceptance tolerances are
+read from a reference JSON, so it works for any
 CSEM inversion example (see examples/im_csem_block/reference/reference_metrics.json).
 
 Inputs it reads from the run directory:
@@ -106,7 +106,7 @@ def main():
 
     print("\nRecovered model")
     print(f"    true model       : background {tm['background_ohm_m']} ohm.m,"
-          f" anomaly {tm['anomaly_ohm_m']} ohm.m at {list(true_c)}")
+          f" anomaly {tm['anomaly_ohm_m']} ohm.m at {true_c.tolist()}")
     print(f"    background median = {bg_med:.1f} ohm.m")
     print(f"    peak (min) rho    = {rho_min:.2f} ohm.m")
     print(f"    conductor centroid= ({rc[0]:.0f}, {rc[1]:.0f}, {rc[2]:.0f})")
@@ -133,6 +133,9 @@ def main():
     if "lateral_offset_m_max" in tol:
         chk("lateral localization", lat_off <= tol["lateral_offset_m_max"],
             f"{lat_off:.1f} m <= {tol['lateral_offset_m_max']} m")
+    if "vertical_offset_m_max" in tol:
+        chk("vertical localization", abs(ver_off) <= tol["vertical_offset_m_max"],
+            f"|{ver_off:+.1f}| m <= {tol['vertical_offset_m_max']} m")
     if "volume_m3_range" in tol:
         lo, hi = tol["volume_m3_range"]
         chk("conductor volume", lo <= cond_vol <= hi,

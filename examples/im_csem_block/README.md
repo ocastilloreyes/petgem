@@ -108,8 +108,8 @@ docker run --rm -u $(id -u):$(id -g) -v "$PWD":/workspace -w /workspace petgem-e
     bash examples/im_csem_block/scripts/build_bundles.sh fm
 ```
 
-Set your site's `--account` and `--qos`/`--partition` in the SLURM scripts
-before submitting. Without SLURM, run their `mpirun` line directly.
+The SLURM scripts hold placeholders for the account and the QoS: give them to
+`sbatch` (`--account`, `--qos`). Without SLURM, run their `mpirun` line directly.
 
 The solves use `configs/solver_bddc.txt`; `SOLVER=mumps` switches to
 `configs/solver_mumps.txt`. The presets work with either kernel, given as a
@@ -119,9 +119,9 @@ second options file:
 ../../build/im.csem -options_file configs/params_im.txt -options_file configs/solver_mumps.txt
 ```
 
-`configs/params_im.txt` sets `-ksp_rtol 1.0e-10` because the adjoint solution
-enters the gradient. If you loosen it, compare the gradient norm with a MUMPS
-run first.
+`configs/params_im.txt` sets `-ksp_rtol 1.0e-8`, an L-BFGS memory of 5 and
+the initial inverse Hessian estimated with 8 probes (`-im_precond_probes 8`,
+`-im_precond_power 0.5`).
 
 Clear `outputs/snapshots/` before a new inversion. A run on fewer ranks leaves
 the extra pieces of the previous run, and `analyze_inversion.py` would read
@@ -148,26 +148,22 @@ From `reference/reference_metrics.json` (112 MPI tasks, BDDC):
 |-------------------------------|-------------------------------------|
 | RMS of the true model         | 0.994                               |
 | initial RMS                   | 11.058                              |
-| **final RMS**                 | **1.0498**                          |
-| termination                   | `CONVERGED_RMSTOL`, 91 L-BFGS steps |
+| **final RMS**                 | **1.0488**                          |
+| termination                   | `CONVERGED_RMSTOL`, 30 L-BFGS steps |
 | background resistivity        | 100 Ω·m                             |
-| minimum recovered resistivity | 11.00 Ω·m (true 10)                 |
-| conductor lateral offset      | 3.1 m                               |
-| conductor vertical offset     | +36.6 m (shallower than true)       |
-| conductor volume (ρ < 30 Ω·m) | 3.71 × 10⁶ m³ (true 8.0 × 10⁶)      |
+| minimum recovered resistivity | 4.47 Ω·m (true 10)                  |
+| conductor lateral offset      | 4.1 m                               |
+| conductor vertical offset     | +9.5 m (shallower than true)        |
+| conductor volume (ρ < 30 Ω·m) | 5.44 × 10⁶ m³ (true 8.0 × 10⁶)      |
 
 `analyze_inversion.py` reports **PASS** when the run is within the tolerances
 of the JSON file. The L-BFGS path depends on the domain decomposition, so
-compare at 112 tasks.
+compare at 112 tasks. Two runs of the same job can end a few steps apart.
 
-The 99 objective-gradient evaluations are the initial one, the 91 accepted
-steps and 7 rejected line-search trials. `/rms_history` in `responses_im_p2.h5` has
+The 33 objective-gradient evaluations are the initial one, the 30 accepted
+steps and 2 rejected line-search trials. `/rms_history` in `responses_im_p2.h5` has
 one entry per evaluation, so it is not monotone. The file stores both counts
 (`num_iterations`, `num_objgrad_evaluations`).
-
-The conductor is shallow and smaller than the truth. Source and receivers lie
-on the surface 4 km apart, so the airwave dominates the data and `|Ex|` is
-almost flat above 10 Hz, which limits the depth resolution.
 
 ### Convergence record
 
@@ -198,7 +194,6 @@ match `iterations` and `objgrad_evaluations` in `reference_metrics.json`.
 - **Noise.** `make_observations.sh` fixes the seed (20260720) and stores it in
   `observed.h5`, so the same responses always give the same observations.
 - **Reproducibility.** The forward responses carry the iterative solver
-  tolerance, so a repeated run matches the reference within its tolerances,
-  not bit for bit.
+  tolerance.
 - **Regularization.** λ = 0.1. Only `INVERT` is updated; air and background
   are fixed by the 4th column of `sigmas_im.txt`.

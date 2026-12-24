@@ -22,6 +22,9 @@
 #include <petsc.h>
 #include <petscviewer.h>
 
+/** @brief Name of the IS composed on the loaded DM: bundle cell index of every local cell. */
+#define PETGEM_CELL_INDEX "petgem_cell_index"
+
 /**
  * @brief Parsed user-input parameters consumed by the PETGEM kernels.
  */
@@ -45,9 +48,8 @@ typedef struct {
  * @brief Reads and validates the common PETGEM CLI parameters from PETSc options.
  *
  * Extracts the required runtime parameters (input/output paths) from the
- * PETSc options database. The finite-element basis order -order is optional:
- * when omitted, params->order is set to 0 so loadModelInputs takes the order
- * from the input bundle.
+ * PETSc options database. The finite-element basis order -order is optional;
+ * without it params->order is 0 and loadModelInputs takes the bundle value.
  *
  * @param[out] params  Struct receiving the parsed parameters.
  *
@@ -61,7 +63,9 @@ PetscErrorCode readPetgemParams(PetgemParams *params);
  *
  * Opens params->inputFile on PETSC_COMM_WORLD to load the DMPlex
  * topology, sections, and the combined model-data vector (split into the
- * per-cell conductivity and materialsId local Vecs). Opens the same file
+ * per-cell conductivity and materialsId local Vecs). The DM carries the
+ * bundle cell index of every local cell, an IS composed as PETGEM_CELL_INDEX.
+ * Opens the same file
  * again on PETSC_COMM_SELF (each rank reads independently) to load:
  *   - /order      single-element Vec, written into params->order
  *   - /receivers  Vec of 3·N_recv reals
@@ -106,9 +110,8 @@ PetscErrorCode joinPath(const char *dir, const char *name, char *out, size_t out
 /**
  * @brief Builds the canonical output path `{output_dir}/{output_filename}{suffix}`.
  *
- * The single place every kernel composes an output path, so all products are
- * named the same way. A trailing '/' on the output
- * directory is optional (inserted when absent).
+ * Every kernel names its output with it. A trailing '/' on the output directory
+ * is optional.
  *
  * @param[in]  params   Parameters carrying outputDirectory and outputFilename.
  * @param[in]  suffix   Extension or stem suffix, e.g. ".h5" (may be empty).
@@ -123,8 +126,7 @@ PetscErrorCode buildOutputPath(const PetgemParams *params, const char *suffix, c
 /**
  * @brief Writes the common root provenance attributes of an output file.
  *
- * Shared by every kernel so each PETGEM product carries the same
- * traceability block, with identical attribute names and casing:
+ * Attributes:
  *
  *   petgem_version, simulation_type, input_filename, order,
  *   ksp_type, pc_type, mpi_tasks, date
@@ -134,9 +136,8 @@ PetscErrorCode buildOutputPath(const PetgemParams *params, const char *suffix, c
  * num_frequencies, lambda, error_level, num_iterations,
  * num_objgrad_evaluations, convergence_reason).
  *
- * The solver keys are read back from the PETSc options database so the file
- * records the configuration the run actually used; they read "default" when
- * the option was not set.
+ * The solver keys come from the PETSc options database ("default" when the
+ * option was not set).
  *
  * @param[in] viewer          Open HDF5 viewer positioned at the file root.
  * @param[in] params          Shared base parameters (input path, order, tasks).

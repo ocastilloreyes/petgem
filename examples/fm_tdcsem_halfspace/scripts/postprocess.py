@@ -32,6 +32,9 @@ import numpy as np
 
 matplotlib.use("Agg")
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "shared"))
+import plot_style  # noqa: E402
+
 CASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MU = 4.0e-7 * np.pi
 
@@ -87,7 +90,9 @@ def main():
     print(f"Half-space, p = {args.order}, {1.0 / sigma:g} ohm-m: median relative misfit of Ex (%)")
     print(f"{'offset':>7}  {'t_peak (s)':>10}  " + "  ".join(f"{f'1e{d}':>7}" for d in range(-5, 1)))
     passed = True
-    fig, ax = plt.subplots(figsize=(7, 5))
+    plot_style.apply()
+    fig, ax = plt.subplots(figsize=plot_style.FIG_SIZE_WIDE, constrained_layout=True)
+    ax.loglog([], [], label="Analytical", **plot_style.REFERENCE)
     for j, rho in enumerate(offsets):
         ref = analytic_ex(t, rho, sigma, moment)
         t_peak = MU * sigma * rho ** 2 / 10.0
@@ -102,18 +107,16 @@ def main():
         sel = after & (t <= args.t_max)
         passed = passed and bool(np.median(misfit[sel]) <= args.tolerance)
 
-        ax.loglog(t, np.abs(ex[j]), lw=1.5, label=f"fm.tdcsem, offset {rho:.0f} m")
-        ax.loglog(t, ref, "k--", lw=1)
-    ax.loglog([], [], "k--", lw=1, label="Analytical (Eq. A.8)")
-    ax.set_xlabel("t (s)")
-    ax.set_ylabel("|Ex| (V/m)")
+        ax.loglog(t, ref, **plot_style.REFERENCE)
+        ax.loglog(t, np.abs(ex[j]), label=rf"\texttt{{fm.tdcsem}}, offset {rho:.0f} m",
+                  **plot_style.computed(1 + j))
+    ax.set_xlabel(r"$t$ (s)")
+    ax.set_ylabel(r"$|E_x|$ (V/m)")
     ax.set_ylim(1.0e-13, 10.0 * np.abs(ex).max())
-    ax.grid(True, which="both", alpha=0.3)
-    ax.legend()
-    ax.set_title(f"Half-space, inline Ex at z = 0, p = {args.order}")
+    ax.grid(True, **plot_style.GRID)
+    ax.legend(loc="upper right")
     figure = args.figure_filename or os.path.join(outputs, f"figure_p{args.order}.png")
-    fig.tight_layout()
-    fig.savefig(figure, dpi=150)
+    plot_style.save(fig, figure)
     print(f"Figure: {figure}")
 
     print("PASS" if passed else "FAIL")

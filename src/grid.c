@@ -14,7 +14,12 @@
 /* PETGEM functions */
 #include "common.h"
 #include "constants.h"
+#include "fem.h"
 #include "grid.h"
+#include "trace.h"
+
+/** Entries of the cell key of locatePoints: degenerate flag, then z, y, x of the centroid. */
+#define CELL_KEY_SIZE 4
 
 /**
  * @brief Number of points in [start, end) owned by this rank.
@@ -41,7 +46,7 @@ static PetscInt countOwnedPoints(const PetscInt *globalNumbering, PetscInt pStar
  * The closure order of DMPlex is volume, faces, edges.
  *
  * @param[in]  order  Basis order.
- * @param[out] fem    Dof counts per entity and cell, and the offsets of each
+ * @param[out] fem    Numbers of dofs per entity and cell, and the offsets of each
  *                    entity class.
  */
 static void setupFemSpace(PetscInt order, FemSpace *fem) {
@@ -64,7 +69,7 @@ static void setupFemSpace(PetscInt order, FemSpace *fem) {
  * @brief Attaches a one-field local section to a DM.
  *
  * @param[in] dm           DMPlex mesh.
- * @param[in] numDof       Dofs per point at each depth (vertex, edge, face,
+ * @param[in] numDof       Number of dofs per point at each depth (vertex, edge, face,
  *                         cell).
  * @param[in] constrained  Constrained points, or NULL.
  *
@@ -85,10 +90,100 @@ static PetscErrorCode setLocalSection(DM dm, const PetscInt numDof[4], IS *const
 }
 
 /**
+ * @brief Centroid of a cell with the vertices summed in lexicographic order.
+ *
+ * The result depends only on the vertex coordinates, not on their order in the
+ * local closure, so every process computes the same value for the same cell.
+ *
+ * @param[in]  cell      Cell with the vertex coordinates.
+ * @param[out] centroid  Centroid (x, y, z).
+ */
+static void sortedCentroid(const Cell *cell, PetscReal centroid[NUM_DIMENSIONS]) {
+  PetscInt order[NUM_VERTICES_PER_CELL] = {0, 1, 2, 3};
+
+  for (PetscInt i = 1; i < NUM_VERTICES_PER_CELL; i++) {
+    for (PetscInt j = i; j > 0; j--) {
+      const PetscReal *a = &cell->coordinates[NUM_DIMENSIONS * order[j - 1]], *b = &cell->coordinates[NUM_DIMENSIONS * order[j]];
+      PetscInt         d = 0;
+      while (d < NUM_DIMENSIONS && a[d] == b[d]) d++;
+      if (d == NUM_DIMENSIONS || a[d] < b[d]) break;
+      const PetscInt t = order[j - 1];
+      order[j - 1]     = order[j];
+      order[j]         = t;
+    }
+  }
+  for (PetscInt d = 0; d < NUM_DIMENSIONS; d++) {
+    centroid[d] = 0.0;
+    for (PetscInt i = 0; i < NUM_VERTICES_PER_CELL; i++) centroid[d] += cell->coordinates[NUM_DIMENSIONS * order[i] + d];
+    centroid[d] /= NUM_VERTICES_PER_CELL;
+  }
+}
+
+/**
+ * @brief Whether a non-degenerate cell contains a point.
+ *
+ * Uses the tolerance of the DMPlex simplex point location (sqrt(machine
+ * epsilon) on the [-1, 1] reference tetrahedron).
+ *
+ * @param[in]  dm        DMPlex mesh.
+ * @param[in]  cellId    Cell.
+ * @param[in]  point     Point coordinates.
+ * @param[out] cell      Cell with the vertex coordinates.
+ * @param[out] contains  PETSC_TRUE when |detJ| > PETSC_SMALL and the point lies
+ *                       in the cell.
+ *
+ * @return PetscErrorCode PETSC_SUCCESS on success,
+ *         or a PETSc error code otherwise.
+ */
+static PetscErrorCode cellContainsPoint(const DM dm, PetscInt cellId, const PetscReal point[NUM_DIMENSIONS], Cell *cell,
+                                        PetscBool *contains) {
+  PetscFunctionBeginUser;
+  const PetscReal tol = 0.5 * PETSC_SQRT_MACHINE_EPSILON;
+  PetscReal       xi[NUM_DIMENSIONS];
+
+  *contains = PETSC_FALSE;
+  PetscCall(extractCellCoordinates(dm, cellId, cell));
+  PetscCall(computeCellJacobian(cell));
+  if (PetscAbsReal(cell->detJacobian) <= PETSC_SMALL) PetscFunctionReturn(PETSC_SUCCESS);
+  PetscCall(tetrahedronXyzToReference(cell->coordinates, point, xi));
+  if (xi[0] >= -tol && xi[1] >= -tol && xi[2] >= -tol && xi[0] + xi[1] + xi[2] <= 1.0 + tol) *contains = PETSC_TRUE;
+  PetscFunctionReturn(PETSC_SUCCESS);
+}
+
+/**
+ * @brief Cell key of locatePoints: degenerate flag, then the centroid z, y, x.
+ *
+ * @param[in]  cell        Cell with the vertex coordinates.
+ * @param[in]  degenerate  Whether the cell is degenerate.
+ * @param[out] key         Key.
+ */
+static void cellKey(const Cell *cell, PetscBool degenerate, PetscReal key[CELL_KEY_SIZE]) {
+  PetscReal centroid[NUM_DIMENSIONS];
+
+  sortedCentroid(cell, centroid);
+  key[0] = degenerate ? 1.0 : 0.0;
+  for (PetscInt d = 0; d < NUM_DIMENSIONS; d++) key[1 + d] = centroid[NUM_DIMENSIONS - 1 - d];
+}
+
+/**
+ * @brief Whether key a precedes key b in lexicographic order.
+ *
+ * @param[in] a  Key.
+ * @param[in] b  Key.
+ *
+ * @return PETSC_TRUE when a < b.
+ */
+static PetscBool cellKeyLess(const PetscReal a[CELL_KEY_SIZE], const PetscReal b[CELL_KEY_SIZE]) {
+  for (PetscInt k = 0; k < CELL_KEY_SIZE; k++)
+    if (a[k] != b[k]) return a[k] < b[k] ? PETSC_TRUE : PETSC_FALSE;
+  return PETSC_FALSE;
+}
+
+/**
  * @brief Configures a DMPlex object with H(curl) and H1 sections.
  *
  * Marks the outer boundary faces (label "Boundary", value 100), attaches the
- * order-p Nedelec section (boundary DOFs constrained for PETGEM_BC_PEC), clones
+ * order-p Nedelec section (boundary dofs constrained for PETGEM_BC_PEC), clones
  * the DM for the P_order H1 space used by the discrete gradient, and counts the
  * global mesh entities.
  */
@@ -101,6 +196,7 @@ PetscErrorCode setupNedelecGrid(PetscInt order, PetgemBoundaryCondition bc, DM *
   PetscInt        pStart, start, end;
   PetscInt        localCounts[4], globalCounts[4];
 
+  traceBeginOperation(TRACE_OP_SECTIONS);
   PetscCall(PetscMemzero(grid, sizeof(*grid)));
   setupFemSpace(order, &grid->fem);
   grid->bc = bc;
@@ -114,7 +210,7 @@ PetscErrorCode setupNedelecGrid(PetscInt order, PetgemBoundaryCondition bc, DM *
   PetscCall(DMPlexLabelComplete(*dm, labelBoundary));
   PetscCall(DMLabelGetStratumIS(labelBoundary, 100, &boundaryIs));
 
-  /* H(curl) section: DOFs per vertex, edge, face, volume */
+  /* H(curl) section: dofs per vertex, edge, face, volume */
   {
     const PetscInt numDof[4] = {0, grid->fem.numDofPerEdge, grid->fem.numDofPerFace, grid->fem.numDofPerVolume};
     PetscCall(setLocalSection(*dm, numDof, bc == PETGEM_BC_PEC ? &boundaryIs : NULL));
@@ -145,6 +241,7 @@ PetscErrorCode setupNedelecGrid(PetscInt order, PetgemBoundaryCondition bc, DM *
   grid->numFacesGlobal    = globalCounts[1];
   grid->numEdgesGlobal    = globalCounts[2];
   grid->numVerticesGlobal = globalCounts[3];
+  traceEndOperation();
 
   PetscFunctionReturn(PETSC_SUCCESS);
 }
@@ -159,82 +256,129 @@ PetscErrorCode destroyGrid(Grid *grid) {
 }
 
 /**
+ * @brief Locates the cell of each point with a rule independent of the partition.
+ *
+ * Among all cells that contain a point (several when it lies on a face, edge or
+ * vertex), the selected one has the lowest centroid, compared by z, then y,
+ * then x; degenerate cells are selected only when no other cell contains the
+ * point.
+ */
+PetscErrorCode locatePoints(const DM dm, Vec points, PetscInt cellOf[], PetscMPIInt owner[]) {
+  PetscFunctionBeginUser;
+  MPI_Comm           comm = PetscObjectComm((PetscObject)dm);
+  PetscSF            sf   = NULL;
+  PetscInt           size, numPoints, numFound, cStart, cEnd;
+  PetscReal         *key, *best;
+  PetscMPIInt        rank, nprocs;
+  const PetscInt    *found;
+  const PetscSFNode *inCell;
+  const PetscScalar *coords;
+
+  PetscCallMPI(MPI_Comm_rank(comm, &rank));
+  PetscCallMPI(MPI_Comm_size(comm, &nprocs));
+  PetscCall(VecGetSize(points, &size));
+  numPoints = size / NUM_DIMENSIONS;
+  PetscCall(DMPlexGetHeightStratum(dm, 0, &cStart, &cEnd));
+  PetscCall(DMLocatePoints(dm, points, DM_POINTLOCATION_REMOVE, &sf));
+  PetscCall(PetscSFGetGraph(sf, NULL, &numFound, &found, &inCell));
+  PetscCall(VecGetArrayRead(points, &coords));
+  PetscCall(PetscMalloc2(CELL_KEY_SIZE * numPoints, &key, numPoints, &best));
+  for (PetscInt i = 0; i < CELL_KEY_SIZE * numPoints; i++) key[i] = PETSC_MAX_REAL;
+  for (PetscInt r = 0; r < numPoints; r++) cellOf[r] = -1;
+
+  /* Local candidates: the cells around the vertices of the located cell */
+  for (PetscInt i = 0; i < numFound; i++) {
+    const PetscInt r = found ? found[i] : i;
+    const PetscInt c = inCell[i].index;
+    PetscReal      point[NUM_DIMENSIONS];
+    PetscInt       closureSize = 0, *closure = NULL;
+
+    if (c < 0 || r < 0 || r >= numPoints) continue;
+    for (PetscInt d = 0; d < NUM_DIMENSIONS; d++) point[d] = PetscRealPart(coords[NUM_DIMENSIONS * r + d]);
+    PetscCall(DMPlexGetTransitiveClosure(dm, c, PETSC_TRUE, &closureSize, &closure));
+    for (PetscInt v = 0; v < 2 * closureSize; v += 2) {
+      PetscInt depth, starSize = 0, *star = NULL;
+
+      PetscCall(DMPlexGetPointDepth(dm, closure[v], &depth));
+      if (depth != 0) continue;
+      PetscCall(DMPlexGetTransitiveClosure(dm, closure[v], PETSC_FALSE, &starSize, &star));
+      for (PetscInt s = 0; s < 2 * starSize; s += 2) {
+        const PetscInt cc = star[s];
+        Cell           cell;
+        PetscBool      contains;
+        PetscReal      k[CELL_KEY_SIZE];
+
+        if (cc < cStart || cc >= cEnd) continue;
+        PetscCall(cellContainsPoint(dm, cc, point, &cell, &contains));
+        if (!contains) continue;
+        cellKey(&cell, PETSC_FALSE, k);
+        if (cellKeyLess(k, &key[CELL_KEY_SIZE * r])) {
+          PetscCall(PetscArraycpy(&key[CELL_KEY_SIZE * r], k, CELL_KEY_SIZE));
+          cellOf[r] = cc;
+        }
+      }
+      PetscCall(DMPlexRestoreTransitiveClosure(dm, closure[v], PETSC_FALSE, &starSize, &star));
+    }
+    PetscCall(DMPlexRestoreTransitiveClosure(dm, c, PETSC_TRUE, &closureSize, &closure));
+    if (cellOf[r] < 0) {
+      Cell      cell;
+      PetscReal k[CELL_KEY_SIZE];
+      PetscCall(extractCellCoordinates(dm, c, &cell));
+      cellKey(&cell, PETSC_TRUE, k);
+      if (cellKeyLess(k, &key[CELL_KEY_SIZE * r])) PetscCall(PetscArraycpy(&key[CELL_KEY_SIZE * r], k, CELL_KEY_SIZE));
+      cellOf[r] = c;
+    }
+  }
+
+  /* Global lexicographic minimum of the key, then the lowest rank */
+  for (PetscInt k = 0; k < CELL_KEY_SIZE; k++) {
+    for (PetscInt r = 0; r < numPoints; r++) best[r] = key[CELL_KEY_SIZE * r + k];
+    PetscCallMPI(MPI_Allreduce(MPI_IN_PLACE, best, (PetscMPIInt)numPoints, MPIU_REAL, MPI_MIN, comm));
+    for (PetscInt r = 0; r < numPoints; r++) {
+      if (key[CELL_KEY_SIZE * r + k] == best[r]) continue;
+      for (PetscInt e = 0; e < CELL_KEY_SIZE; e++) key[CELL_KEY_SIZE * r + e] = PETSC_MAX_REAL;
+      cellOf[r] = -1;
+    }
+  }
+  for (PetscInt r = 0; r < numPoints; r++) owner[r] = cellOf[r] >= 0 ? rank : nprocs;
+  PetscCallMPI(MPI_Allreduce(MPI_IN_PLACE, owner, (PetscMPIInt)numPoints, MPI_INT, MPI_MIN, comm));
+  for (PetscInt r = 0; r < numPoints; r++)
+    if (owner[r] != rank) cellOf[r] = -1;
+
+  PetscCall(PetscFree2(key, best));
+  PetscCall(VecRestoreArrayRead(points, &coords));
+  PetscCall(PetscSFDestroy(&sf));
+  PetscFunctionReturn(PETSC_SUCCESS);
+}
+
+/**
  * @brief Locates the mesh cell containing a given point (e.g., source or receiver position).
  *
- * This function uses `DMLocatePoints` to determine which DMPlex cell owns the specified
- * point coordinates. It performs a parallel check across all MPI ranks to ensure that
- * the point is contained in at least one process. If the point is not found globally,
- * the function raises a PETSc error.
- *
- * @note The search is performed collectively across all MPI processes. A point
- *       on a face, edge or vertex shared by cells of several processes is
- *       returned only by the lowest rank that locates it; every other process
- *       returns -1.
- * @note A PETSc error is raised if the point is not located on any process.
- * @note This function allocates a temporary Vec for point coordinates and a PetscSF
- *       for the search, both of which are destroyed before returning.
+ * @note Collective. A point not located on any process is an error.
  */
 PetscErrorCode locatePoint(const DM dm, const PetscReal *position, PetscInt *pointInCell) {
   PetscFunctionBeginUser;
+  Vec          point;
+  PetscScalar *x;
+  PetscMPIInt  owner, size;
 
-  /* Variable declarations */
-  Vec                pointCoordinates;
-  PetscSF            pointSf = NULL;
-  PetscInt           numPointsFound;
-  PetscScalar       *inputPointCoordinates;
-  const PetscSFNode *pointCell;
-  const PetscInt    *pointFound;
-  PetscMPIInt        rank, size, owner;
-
-  *pointInCell = -1;
-
-  /* Prepare PETSc vector with point coordinates */
-  PetscCall(VecCreateSeq(PETSC_COMM_SELF, NUM_DIMENSIONS, &pointCoordinates));
-  PetscCall(VecSetBlockSize(pointCoordinates, NUM_DIMENSIONS));
-  PetscCall(VecGetArrayWrite(pointCoordinates, &inputPointCoordinates));
-  inputPointCoordinates[0] = position[0];
-  inputPointCoordinates[1] = position[1];
-  inputPointCoordinates[2] = position[2];
-  PetscCall(VecRestoreArrayWrite(pointCoordinates, &inputPointCoordinates));
-
-  /* Search point within computational domain */
-  PetscCall(DMLocatePoints(dm, pointCoordinates, DM_POINTLOCATION_NONE, &pointSf));
-  PetscCall(PetscSFGetGraph(pointSf, NULL, &numPointsFound, &pointFound, &pointCell));
-
-  for (PetscInt i = 0; i < numPointsFound; i++) {
-    *pointInCell = pointCell[i].index;
-  }
-
-  /* Lowest rank that located the point (size when none did) */
-  PetscCallMPI(MPI_Comm_rank(PetscObjectComm((PetscObject)dm), &rank));
+  PetscCall(VecCreateSeq(PETSC_COMM_SELF, NUM_DIMENSIONS, &point));
+  PetscCall(VecSetBlockSize(point, NUM_DIMENSIONS));
+  PetscCall(VecGetArrayWrite(point, &x));
+  for (PetscInt d = 0; d < NUM_DIMENSIONS; d++) x[d] = position[d];
+  PetscCall(VecRestoreArrayWrite(point, &x));
+  PetscCall(locatePoints(dm, point, pointInCell, &owner));
+  PetscCall(VecDestroy(&point));
   PetscCallMPI(MPI_Comm_size(PetscObjectComm((PetscObject)dm), &size));
-  owner = (*pointInCell < 0) ? size : rank;
-  PetscCallMPI(MPI_Allreduce(MPI_IN_PLACE, &owner, 1, MPI_INT, MPI_MIN, PetscObjectComm((PetscObject)dm)));
   PetscCheck(owner < size, PetscObjectComm((PetscObject)dm), PETSC_ERR_ARG_WRONG, "Point (%g, %g, %g) is outside the mesh.",
              (double)position[0], (double)position[1], (double)position[2]);
-  if (rank != owner) *pointInCell = -1;
-
-  /* Free memory */
-  PetscCall(VecDestroy(&pointCoordinates));
-  PetscCall(PetscSFDestroy(&pointSf));
-
   PetscFunctionReturn(PETSC_SUCCESS);
 }
 
 /**
  * @brief Extracts the coordinates of the vertices of a given cell.
  *
- * This function retrieves the coordinates of all vertices of the specified
- * cell from a DMPlex object and stores them in a user-provided `Cell` struct.
- * It uses `DMPlexGetCellCoordinates` and `DMPlexRestoreCellCoordinates`
- * to access the cell geometry safely.
- *
- * @note The function assumes that each cell has exactly `NUM_VERTICES_PER_CELL` vertices
- *       and each vertex has `NUM_DIMENSIONS` coordinates. If this is not satisfied,
- *       a PETSc error is raised.
- * @note The coordinates are copied as `PetscReal` values into the `cell->coordinates` array.
- * @note Temporary internal arrays returned by `DMPlexGetCellCoordinates` are restored
- *       before the function returns.
+ * Fails unless the cell has NUM_VERTICES_PER_CELL vertices.
  */
 PetscErrorCode extractCellCoordinates(const DM dm, const PetscInt cellId, Cell *cell) {
   PetscFunctionBeginUser;
@@ -262,16 +406,7 @@ PetscErrorCode extractCellCoordinates(const DM dm, const PetscInt cellId, Cell *
 /**
  * @brief Extracts the conductivity components of a given cell.
  *
- * This function retrieves the conductivity values associated with a specific
- * cell from a PETSc Vec defined on a DMPlex object and stores them in a
- * user-provided `Cell` struct. It uses `DMPlexVecGetClosure` and
- * `DMPlexVecRestoreClosure` to access the local cell data safely.
- *
- * @note The function assumes each cell has exactly `NUM_CONDUCTIVITY_COMPONENTS` (3) conductivity values.
- *       If this is not satisfied, a PETSc error is raised.
- * @note The conductivity values are copied as `PetscReal` into `cell->conductivity`.
- * @note Temporary internal arrays returned by `DMPlexVecGetClosure` are restored
- *       before the function returns.
+ * Fails unless the cell has NUM_CONDUCTIVITY_COMPONENTS values.
  */
 PetscErrorCode extractCellConductivity(DM dmConductivity, Vec conductivity, PetscInt cellId, Cell *cell) {
   PetscFunctionBeginUser;
@@ -297,21 +432,8 @@ PetscErrorCode extractCellConductivity(DM dmConductivity, Vec conductivity, Pets
 /**
  * @brief Extracts the material ID of a given cell.
  *
- * This function retrieves the material identifier associated with a specific
- * cell from a PETSc Vec defined on a DMPlex sub-DM (field 1 of the model
- * section, 1 dof per cell) and stores it in a user-provided `Cell` struct.
- * It uses `DMPlexVecGetClosure` and `DMPlexVecRestoreClosure` to access the
- * local cell data safely.
- *
- * The function works in parallel: each MPI rank operates on its local portion
- * of the distributed mesh, and the materialsId Vec is the local vector
- * obtained from the global-to-local scatter performed in loadModelInputs.
- *
- * @note The function assumes each cell has exactly NUM_MATERIALS_ID_COMPONENTS
- *       (1) material ID value. A PETSc error is raised if this is not satisfied.
- * @note The material ID is stored as a floating-point value in the PETSc Vec
- *       (since PETSc scalars are complex); PetscRealPart is used to extract
- *       the real part before casting to PetscInt.
+ * materialsId is the local material-id Vec of loadModelInputs (1 dof per cell).
+ * Fails unless the cell has NUM_MATERIALS_ID_COMPONENTS values.
  */
 PetscErrorCode extractCellMaterialId(DM dmMaterialsId, Vec materialsId, PetscInt cellId, Cell *cell) {
   PetscFunctionBeginUser;
@@ -366,9 +488,9 @@ PetscErrorCode computeCellCentroid(Cell *cell) {
 /**
  * @brief Prints the "Mesh" and "FEM space" sections of the run report.
  *
- * The global DOF count is the size of a global vector of @p dm.
+ * The global dof count is the size of a global vector of @p dm.
  */
-PetscErrorCode logGridSummary(const char *inputFile, const DM dm, const Grid *grid) {
+PetscErrorCode logGridSummary(const DM dm, const Grid *grid, Vec receivers) {
   PetscFunctionBeginUser;
 
   /* Variables declaration */
@@ -381,20 +503,22 @@ PetscErrorCode logGridSummary(const char *inputFile, const DM dm, const Grid *gr
   PetscCall(DMRestoreGlobalVector(dm, &v));
 
   PetscCall(logSection(comm, "Mesh"));
-  PetscCall(logKvStr(comm, "Input file", inputFile));
   PetscCall(logKvInt(comm, "Number of vertices", grid->numVerticesGlobal));
   PetscCall(logKvInt(comm, "Number of edges", grid->numEdgesGlobal));
   PetscCall(logKvInt(comm, "Number of faces", grid->numFacesGlobal));
   PetscCall(logKvInt(comm, "Number of cells", grid->numCellsGlobal));
+  if (receivers) {
+    PetscInt n;
+    PetscCall(VecGetSize(receivers, &n));
+    PetscCall(logKvInt(comm, "Number of receivers", n / 3));
+  }
 
   PetscCall(logSection(comm, "FEM space"));
   PetscCall(logKvInt(comm, "Basis order", grid->fem.order));
-  PetscCall(logKvInt(comm, "DOFs per vertex", 0));
-  PetscCall(logKvInt(comm, "DOFs per edge", grid->fem.numDofPerEdge));
-  PetscCall(logKvInt(comm, "DOFs per face", grid->fem.numDofPerFace));
-  PetscCall(logKvInt(comm, "DOFs per volume", grid->fem.numDofPerVolume));
-  PetscCall(logKvInt(comm, "DOFs per cell", grid->fem.numDofInCell));
-  PetscCall(logKvInt(comm, "Global DOFs", numDofs));
+  PetscCall(logKvf(comm, "Edge / face / int. dofs",
+                   "%" PetscInt_FMT " / %" PetscInt_FMT " / %" PetscInt_FMT " (%" PetscInt_FMT " per cell)", grid->fem.numDofPerEdge,
+                   grid->fem.numDofPerFace, grid->fem.numDofPerVolume, grid->fem.numDofInCell));
+  PetscCall(logKvInt(comm, "Global dofs", numDofs));
   PetscCall(logKvStr(comm, "Boundary condition", grid->bc == PETGEM_BC_PEC ? "PEC (n x E = 0)" : "natural"));
 
   PetscFunctionReturn(PETSC_SUCCESS);

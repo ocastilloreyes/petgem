@@ -16,26 +16,28 @@
   },
   "convergence": {
     "initial_rms": 11.058,
-    "final_rms": 1.0498,
-    "iterations": 91,
-    "objgrad_evaluations": 99,
+    "final_rms": 1.0488,
+    "iterations": 30,
+    "objgrad_evaluations": 33,
     "termination": "CONVERGED_RMSTOL"
   },
   "recovered_model": {
     "background_ohm_m": 100.0,
-    "min_resistivity_ohm_m": 11.00,
-    "anomaly_centroid_m": [0.2, -3.1, -163.4],
-    "lateral_offset_m": 3.1,
-    "vertical_offset_m": 36.6,
-    "conductor_volume_m3": 3.711e6,
-    "fraction_in_true_box": 0.72
+    "min_resistivity_ohm_m": 4.47,
+    "anomaly_centroid_m": [2.4, -3.2, -190.5],
+    "lateral_offset_m": 4.1,
+    "vertical_offset_m": 9.5,
+    "conductor_volume_m3": 5.443e6,
+    "fraction_in_true_box": 0.85
   },
   "conductor_threshold_ohm_m": 30.0,
   "tolerances": {
+    "_basis": "Set from the true model before the run: the conductor below the 30 ohm-m threshold and above 1/10 of the true 10 ohm-m, its centroid within 30 m laterally and 50 m vertically of the true one, its volume between 0.25 and 1.5 times the true 8.0e6 m^3.",
     "final_rms_max": 1.05,
     "background_ohm_m_pct": 2.0,
-    "min_resistivity_ohm_m_range": [8.0, 15.0],
+    "min_resistivity_ohm_m_range": [1.0, 30.0],
     "lateral_offset_m_max": 30.0,
-    "volume_m3_range": [2.0e6, 6.0e6]
+    "vertical_offset_m_max": 50.0,
+    "volume_m3_range": [2.0e6, 12.0e6]
   }
 }

@@ -2,12 +2,13 @@
 Overview
 ========
 
-**PETGEM** has four kernels built on the same Nédélec finite-element core:
+**PETGEM** has five kernels built on the same Nédélec finite-element core:
 
 - ``fm.csem`` - frequency-domain CSEM forward modeling (:doc:`fd_modeling`).
 - ``fm.tdcsem`` - time-domain CSEM forward modeling (:doc:`td_modeling`).
 - ``fm.mt`` - MT forward modeling (:doc:`mt_modeling`).
 - ``im.csem`` - frequency-domain CSEM inversion (:doc:`inverse_modeling`).
+- ``im.mt`` - MT inversion (:doc:`mt_inverse_modeling`).
 
 ``fm.csem`` and ``im.csem`` solve for the total field or for the secondary
 field of a layered or per-material background (:doc:`method`).
@@ -18,10 +19,10 @@ code, selected by a subcommand or by ``-mode``:
 .. code-block:: bash
 
    # Select the kernel with a subcommand
-   petgem fm.csem -options_file params.txt
+   mpirun -n 4 build/petgem fm.csem -options_file params.txt
 
    # Select the kernel with -mode
-   petgem -mode fm.csem -options_file params.txt
+   mpirun -n 4 build/petgem -mode fm.csem -options_file params.txt
 
 The kernel name is used unchanged everywhere: binaries, dispatcher
 subcommands, the preprocessing ``-mode`` and the ``simulation_type`` attribute
@@ -39,7 +40,7 @@ Every run follows the same steps:
 5. Read the output HDF5 (see :doc:`python_api`).
 
 The bundle holds the data of the case: mesh, per-cell conductivity,
-polynomial order and receivers, plus the sources (CSEM), the frequency (MT),
+polynomial order and receivers, plus the sources (CSEM), the frequencies (MT),
 the waveform (time-domain CSEM) or the observed data (inversion). The
 parameter file holds the solver and run options. Both formats are described in
 :doc:`formats`.
@@ -72,9 +73,15 @@ rejects those of the other modes:
    * - ``im.csem``
      - ``-im_source_filename``, ``-observed_filename`` (and optionally
        ``-error_level``)
+   * - ``im.mt``
+     - ``-mt_frequency_filename`` (one or more frequencies),
+       ``-observed_filename``
 
-``-output_vtk model.vtu`` also writes the conductivity model for ParaView.
-``python3 utils/preprocess.py -h`` lists every argument.
+Preprocessing prints the conductivity values of the model: every distinct
+value with its number of cells when there are at most 10, the range of each
+component otherwise. ``-output_vtk model.vtu`` (or ``model.vtk``) also writes
+``sigma_x``, ``sigma_y``, ``sigma_z`` and ``materials_id`` of every cell for
+ParaView. ``python3 utils/preprocess.py -h`` lists every argument.
 
 Common kernel options
 ---------------------
@@ -100,6 +107,68 @@ Any other option goes to PETSc (see :doc:`solver`). ``-help intro`` prints a
 short usage summary, ``-help`` the full option list, and ``--version`` the
 version.
 
+Run report
+----------
+Every kernel prints the same report on rank 0, in the order of the run: one
+section per stage, one ``key = value`` line per item, units in parentheses in
+the key, and ``WARNING:`` lines for conditions that do not stop the run. A
+value longer than 72 characters continues on the next lines, split after a
+comma.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 24 76
+
+   * - Section
+     - Content
+   * - ``Run``
+     - Kernel, PETGEM and PETSc versions, MPI ranks (and teams), start time;
+       with ``-petgem_teams auto``, the teams, the ranks per team and the rule
+       that chose them
+   * - ``Files``
+     - Input bundle and output file; inversion kernels: external observed
+       data, VTU snapshot directory and interval, sensitivity VTU
+   * - ``Mesh``, ``FEM space``
+     - Number of vertices, edges, faces, cells and receivers; basis order,
+       dofs per edge / face / cell interior and per cell, global dofs,
+       boundary condition
+   * - ``CSEM sources``
+     - Frequency (``fm.csem``) or entries and frequencies (``im.csem``),
+       number of sources, records by kind, then one table row per source:
+       type, records, center of the record positions, current, summed length
+       (area for magnetic dipoles), dip and azimuth of a single record
+   * - ``MT``, ``MT frequencies``
+     - Frequencies, polarizations, boundary faces and the 1D boundary profile;
+       ``im.mt``: cells held fixed
+   * - ``Time stepping``, ``Time steps``
+     - ``fm.tdcsem``: scheme, waveform, step control, one row per block of
+       steps
+   * - ``Inversion parameters``, ``Observed data``
+     - Inversion kernels: stopping tests, data components, error level or
+       floors, fixed materials; observed datasets, receivers, the rule of the
+       standard errors and the number of data fitted per component (missing
+       values excluded)
+   * - ``CSEM formulation``
+     - With ``-csem_formulation secondary``: the background, the anomalous
+       cells and the primary-field time
+   * - ``L-BFGS optimization``, ``Gradient check``
+     - Inversion kernels: one row per accepted step, the stopping test,
+       iterations, evaluations and the RMS of the predicted data; or the
+       gradient-check tables
+   * - ``Teams``
+     - With ``-petgem_teams``: teams, tasks, schedule and task time per team
+   * - ``Solve``
+     - ``<ksp> + <pc>`` with the factorization package in parentheses (e.g.
+       ``preonly + lu (mumps)``, ``gmres + bddc``), right-hand sides, setup
+       (factorization or preconditioner) and solve times, KSP iterations and
+       status; the number of linear solves and operator setups of an
+       inversion
+   * - ``Timers``
+     - Wall time of each stage (hh:mm:ss.sss) and its share of the total
+   * - ``Memory``
+     - Peak resident set size per rank (minimum and maximum), the largest sum
+       over the ranks of one node, and the sum over all ranks
+
 Polynomial order
 ----------------
 The order of the Nédélec basis is 1 to 6. The mesh does not depend on it.
@@ -121,20 +190,26 @@ The cases in ``examples/`` share one layout: ``geometry/``, ``survey/``,
      - Content
    * - ``examples/fm_csem_unit_cube``
      - ``fm.csem``
-     - Homogeneous unit cube used by the test suite (:doc:`fd_examples`)
+     - Homogeneous unit cube used by the test suite (:ref:`fd-examples`)
    * - ``examples/fm_csem_marine``
      - ``fm.csem``
-     - Marine CSEM model with a thin resistive layer, total and secondary-field formulations (:doc:`fd_examples`)
+     - Marine CSEM model with a thin resistive layer, total and
+       secondary-field formulations (:ref:`fd-examples`)
    * - ``examples/fm_tdcsem_halfspace``
      - ``fm.tdcsem``
-     - Half-space time-domain CSEM with an analytical solution (:doc:`td_examples`)
+     - Half-space time-domain CSEM with an analytical solution
+       (:ref:`td-examples`)
    * - ``examples/fm_mt_hill``
      - ``fm.mt``
-     - MT trapezoidal hill with two reference solutions (:doc:`mt_examples`)
+     - MT trapezoidal hill with two reference solutions (:ref:`mt-examples`)
    * - ``examples/im_csem_block``
      - ``im.csem``
      - Conductive block recovered from synthetic data
-       (:doc:`inverse_examples`)
+       (:ref:`csem-inverse-examples`)
    * - ``examples/im_csem_checkerboard``
      - ``im.csem``
-     - Two conductive and two resistive blocks (:doc:`inverse_examples`)
+     - Two conductive and two resistive blocks (:ref:`csem-inverse-examples`)
+   * - ``examples/im_mt_hill``
+     - ``im.mt``
+     - Trapezoidal hill: uniform earth from a 1000 Ω·m start, then a
+       conductive block below the hill (:ref:`mt-inverse-examples`)

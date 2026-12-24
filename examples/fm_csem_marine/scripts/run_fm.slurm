@@ -57,4 +57,4 @@ echo "Loading environment from:  ${ENV_FILE}"
 
 source "${ENV_FILE}"
 
-srun --cpu-bind=core "${EXECUTABLE}" -options_file "${PARAMS_FILE}"
+srun --hint=nomultithread "${EXECUTABLE}" -options_file "${PARAMS_FILE}"

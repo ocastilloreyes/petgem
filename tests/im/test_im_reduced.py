@@ -7,9 +7,13 @@ iteration counters against reference/im_golden.json (rtol 1e-8), and that the
 predicted Ex reproduces the reported RMS against the observed data and the
 gradient-norm history has one entry per accepted iteration.
 
+The output model is in the bundle cell order: -im_restart from it on 3 ranks
+starts at the RMS of the recovered model and keeps its log-perturbation.
+
 ``build_bundle.sh`` builds tests/im/input.h5.
 """
 import json
+import re
 
 import numpy as np
 import pytest
@@ -76,3 +80,24 @@ def test_im_reduced(im_run, h5py_mod):
     rms = np.sqrt(np.mean(np.abs((obs - pre) / (err * np.abs(obs)))**2) / 2)
     assert rms == pytest.approx(rms_pre, rel=1e-10)
     assert np.isclose(rms_pre, GOLDEN["rms_history"], rtol=1e-6).any()
+
+
+@pytest.mark.e2e
+def test_im_restart(im_run, tmp_path, h5py_mod):
+    proc, out = im_run
+    assert proc.returncode == 0, f"im.csem failed:\n{proc.stdout[-3000:]}\n{proc.stderr[-3000:]}"
+    binary = find_binary("im.csem", "PETGEM_IM_CSEM")
+    args = ["-input_filename", str(BUNDLE), "-output_dir", str(tmp_path), "-output_filename", "restart",
+            "-im_restart", str(out), "-im_max_iter", "0", "-im_snapshot_interval", "0", *DIRECT_SOLVER]
+    restart = run_kernel(binary, args, 3)
+    assert restart.returncode == 0, f"im.csem failed:\n{restart.stdout[-3000:]}\n{restart.stderr[-3000:]}"
+    assert re.search(r"Starting model\s+= " + re.escape(str(out)), restart.stdout)
+
+    with h5py_mod.File(str(out), "r") as f:
+        rms_pre = float(np.ravel(f.attrs["rms_predicted"])[0])
+        dx = np.asarray(f["log_perturbation"])[:, 0]
+    with h5py_mod.File(str(tmp_path / "restart.h5"), "r") as f:
+        rms0 = float(np.asarray(f["rms_history"])[0, 0])
+        dx_restart = np.asarray(f["log_perturbation"])[:, 0]
+    assert rms0 == pytest.approx(rms_pre, rel=1e-8)
+    np.testing.assert_allclose(dx_restart, dx, rtol=0.0, atol=1e-14 * np.abs(dx).max())

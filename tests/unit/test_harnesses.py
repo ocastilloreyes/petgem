@@ -1,8 +1,8 @@
 """C harnesses under tests/csrc/, linked against the production sources.
 
-    level 1   test_basis     Nedelec/H1 DOF counts, constant-vector reproduction,
+    level 1   test_basis     Nedelec/H1 dof counts, constant-vector reproduction,
                              H1 partition of unity and gradient sum
-    level 2   test_dofs      per-entity DOF partition, node/tangent validity,
+    level 2   test_dofs      per-entity dof partition, node/tangent validity,
                              edge-first ordering
     level 3   test_elements  Me/Ke symmetry and definiteness, Ke . G = 0,
                              cell Jacobian, Nedelec interpolation
@@ -20,6 +20,19 @@
                              createCsemPrimary, computeCsemPrimary (layered and
                              model), assembleCsemSecondaryRhs,
                              addCsemPrimaryAtReceivers
+    smoother  test_smoother  buildNeighborSmoothingGraph, applyGraphSmoothing,
+                             applyGraphSmoothingTranspose and createSmoothingMatrix:
+                             dot-product identity, fixed cells, two values per
+                             cell, explicit S^2 matrix
+    teams     test_teams     petgemTeamsSplit / petgemTeamsRequested: team
+                             sizes, ids, leaders, peers, rejected counts,
+                             command line and PETGEM_TEAMS;
+                             petgemTeamsCreateCellSf broadcast and sum;
+                             petgemCounter* values over rounds
+    tasks     test_tasks     petgemTasks*: tasks per frequency, LPT owners,
+                             reassignment threshold
+    trace     test_trace     trace* labels: every type labelled, distinct
+                             value labels of phase, step and operation
 
 Each harness prints "<n> failures" and exits non-zero on failure.
 """
@@ -38,6 +51,10 @@ CASES = [
     ("test_csem_layered", [1], [1]),
     ("test_csem_background", [1], [1]),
     ("test_csem_primary", PIPELINE_ORDERS, [1, 3]),
+    ("test_smoother", [1], [1, 3]),
+    ("test_teams",   [1], [1, 3, 4]),
+    ("test_tasks",    [1], [1]),
+    ("test_trace",    [1], [1]),
 ]
 
 PARAMS = [pytest.param(name, order, nprocs, id=f"{name}-p{order}-np{nprocs}")

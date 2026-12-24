@@ -41,37 +41,34 @@ PetscErrorCode createRhsVector(const DM dm, Vec *b);
 PetscErrorCode createRhsMatrix(const Vec b, const PetscInt numRhs, Mat *B);
 
 /**
- * @brief Assembles the Maxwell operator A = K - iωμ·Ms (unified K/Ms or fused).
+ * @brief Assembles the Maxwell operator A = K - i omega mu Ms (unified K/Ms or fused).
  *
  * Two output modes, selected by the `Ms` pointer:
  *
  *   Ms != NULL (K/Ms mode, used by the inverse kernel):
  *     *KorA receives the curl-curl stiffness K, *Ms receives the mass-σ
- *     matrix Ms. The frequency-dependent operator A_f = K - i*omega*mu*Ms is
+ *     matrix Ms. The frequency-dependent operator A_f = K - i omega mu*Ms is
  *     formed by the caller per frequency via MatDuplicate + MatAXPY.
  *     `constFactor` is ignored in this mode.
  *
  *   Ms == NULL (fused mode, used by the forward kernel):
  *     *KorA receives the frequency-dependent operator A = K - constFactor*Ms
- *     directly, formed by per-cell element-level fusion
- *     A_e = K_e - constFactor*M_e, so Ms is never built as a global matrix.
- *     Saves one full complex matrix from the assembly-phase peak memory,
- *     one MatDuplicate, and one global MatAXPY. The caller passes
- *     `constFactor = iωμ`.
+ *     directly, from A_e = K_e - constFactor*M_e per cell. The caller passes
+ *     `constFactor = i omega mu`.
  *
  * Matrices:
  *   - K      : curl-curl stiffness, ∫_K (μ⁻¹ curl Ni)·curl Nj.
  *   - Ms     : mass × σ,            ∫_K (ε_r ⊙ Ni)·Nj.
  *   - G      : high-order discrete gradient (buildDiscreteGradientMatrix)
- *              consumed by PCBDDCSetDiscreteGradient. Each H(curl) DOF's
+ *              consumed by PCBDDCSetDiscreteGradient. Each H(curl) dof's
  *              gradient is resolved against the full P_order H1 closure, so
- *              grad(phi_k) = sum_i G_ik N_i exactly (K·G = 0). Built against
- *              grid.H1dm_P_order; one solver code path serves every order.
+ *              grad(phi_k) = sum_i G_ik N_i exactly (K·G = 0). Built on
+ *              grid.H1dm.
  *
  * @param[in]  dm           DMPlex mesh and H(curl) discretization.
  * @param[in]  grid         Finite-element grid descriptor.
  * @param[in]  conductivity Per-cell conductivity Vec.
- * @param[in]  constFactor  Fused-mode factor iωμ; ignored when Ms != NULL.
+ * @param[in]  constFactor  Fused-mode factor i omega mu; ignored when Ms != NULL.
  * @param[out] KorA         Stiffness K (K/Ms mode) or fused operator A.
  * @param[out] Ms           Mass-σ matrix in K/Ms mode; pass NULL for fused mode.
  * @param[out] G            High-order discrete gradient; pass NULL to skip.
@@ -84,23 +81,17 @@ PetscErrorCode assembleMaxwellOperator(const DM dm, const Grid *grid, const Vec 
 /**
  * @brief Refills an existing Ms matrix for the current conductivity field.
  *
- * Used by the inverse kernel inside the L-BFGS loop: K and G are
- * σ-independent and built once at setup via assembleMaxwellOperator, while Ms
- * must be re-computed every iteration when σ changes. fm.csem does not use
- * this routine; it assembles through the fused single-pass call to
- * assembleMaxwellOperator.
+ * Used by the inverse kernels: K and G do not depend on σ, Ms does.
  *
  * Preconditions:
  *   - `Ms` is already allocated with the same sparsity pattern as the K
  *     produced by assembleMaxwellOperator for the same mesh / order (typically
  *     `MatDuplicate(K, MAT_DO_NOT_COPY_VALUES, &Ms)`).
  *   - `quadrature3D`, `Me`, `Ke` are caller-owned workspace buffers of the
- *     same shape used inside assembleMaxwellOperator (numDofInCell² for Me / Ke),
- *     passed in so a single allocation can serve all iterations.
+ *     same shape used inside assembleMaxwellOperator (numDofInCell² for Me / Ke).
  *
  * On return Ms holds the σ-dependent mass-matrix entries with its sparsity
- * preserved. Ke is computed by computeElementalMatrices but is unused here
- * (kept in the signature so the caller can share the gradient-pass scratch).
+ * preserved. Ke is overwritten.
  *
  * @param[in]     dm             DMPlex mesh and H(curl) discretization.
  * @param[in]     grid           Finite-element grid descriptor.

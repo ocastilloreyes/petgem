@@ -16,14 +16,16 @@
 #include "grid.h"
 #include "io.h"
 #include "kernels.h"
+#include "teams.h"
 #include "runtime.h"
 #include "solver.h"
+#include "trace.h"
 
 static char fmHelp[] = "================================================================\n\
  PETGEM  fm.csem  --  CSEM forward modeling kernel\n\
 ================================================================\n\
 \n\
- Computes the 3-D controlled-source EM response on a tetrahedral\n\
+ Computes the 3D controlled-source EM response on a tetrahedral\n\
  mesh using high-order (1..6) Nedelec finite elements.\n\
 \n\
 QUICK START\n\
@@ -70,7 +72,7 @@ int runCsemForward(int argc, char **argv) {
   CsemPrimary    primary;
   PetscBool      secondary;
   Grid           grid;
-  CsemSourceSet  sources = {0, 0, NULL};
+  CsemSourceSet  sources = {0};
   Mat            A, B, X, G;
   IS             primalVertices = NULL;
   PetscScalar    constFactor;
@@ -90,20 +92,25 @@ int runCsemForward(int argc, char **argv) {
     PetscCall(endHelpRun(&run));
     return 0;
   }
+  PetscCall(logFiles(comm, &params));
 
   /* Load mesh, conductivity, materials, receivers and sources */
   PetscCall(beginPhase(&run, PHASE_LOAD));
   PetscCall(loadModelInputs(&params, &dm, &conductivity, &materialsId, &receivers));
+  traceBeginStep(TRACE_STEP_SOURCES);
   PetscCall(loadCsemSources(&params, &sources));
   secondary = (csemParams.formulation == CSEM_FORMULATION_SECONDARY) ? PETSC_TRUE : PETSC_FALSE;
   if (secondary) PetscCall(loadCsemBackground(&csemParams, &background));
+  traceEndStep();
   PetscCall(endPhase(&run, PHASE_LOAD));
 
   /* Setup grid */
   PetscCall(beginPhase(&run, PHASE_GRID));
+  traceBeginStep(TRACE_STEP_SPACES);
   PetscCall(setupCsemGrid(params.order, &dm, &grid));
+  traceEndStep();
   PetscCall(endPhase(&run, PHASE_GRID));
-  PetscCall(logGridSummary(params.inputFile, dm, &grid));
+  PetscCall(logGridSummary(dm, &grid, receivers));
   PetscCall(logForwardSources(&sources));
 
   /* Assembly */
@@ -111,23 +118,35 @@ int runCsemForward(int argc, char **argv) {
   PetscCall(beginPhase(&run, PHASE_ASSEMBLY));
   if (secondary) {
     Vec b;
+    traceBeginStep(TRACE_STEP_PRIMARY);
     PetscCall(createCsemPrimary(&background, dm, &grid, conductivity, materialsId, &primary));
     PetscCall(computeCsemPrimary(1, &sources, dm, &grid, NULL, &primary));
+    traceEndStep();
+    traceBeginStep(TRACE_STEP_RHS);
     PetscCall(createRhsVector(dm, &b));
     PetscCall(createRhsMatrix(b, sources.numSources, &B));
     PetscCall(VecDestroy(&b));
     PetscCall(assembleCsemSecondaryRhs(&primary, dm, &grid, conductivity, &B));
-  } else
+    traceEndStep();
+  } else {
+    traceBeginStep(TRACE_STEP_RHS);
     PetscCall(assembleCsemRhs(sources, dm, &grid, constFactor, &B));
+    traceEndStep();
+  }
+  traceBeginStep(TRACE_STEP_OPERATOR);
   PetscCall(assembleMaxwellOperator(dm, &grid, conductivity, constFactor, &A, NULL, &G));
+  traceEndStep();
   PetscCall(endPhase(&run, PHASE_ASSEMBLY));
-  PetscCall(logAssembly(comm, A, sources.numSources));
   if (secondary) PetscCall(logCsemFormulation(comm, &primary));
 
   /* Solve */
   PetscCall(beginPhase(&run, PHASE_SOLVE));
+  traceBeginStep(TRACE_STEP_PRIMAL);
   PetscCall(setupPrimalVerticesFromOptions(dm, A, conductivity, &primalVertices));
+  traceEndStep();
+  traceBeginStep(TRACE_STEP_SYSTEM);
   PetscCall(solveMaxwellSystem(dm, A, B, G, grid.fem.order, primalVertices, &X, &solveInfo));
+  traceEndStep();
   PetscCall(endPhase(&run, PHASE_SOLVE));
   PetscCall(logSolve(comm, &solveInfo));
 
@@ -138,7 +157,6 @@ int runCsemForward(int argc, char **argv) {
     PetscCall(computeCsemResponses(&params, sources, dm, &grid, receivers, X, secondary ? addCsemPrimaryField : NULL, &ctx));
   }
   PetscCall(endPhase(&run, PHASE_OUTPUT));
-  PetscCall(logReceiverOutput(comm, run.outputStage, &params, receivers));
   PetscCall(printForwardSummary(&run));
 
   /* Free memory */
@@ -156,8 +174,7 @@ int runCsemForward(int argc, char **argv) {
   PetscCall(VecDestroy(&conductivity));
   PetscCall(VecDestroy(&materialsId));
   PetscCall(VecDestroy(&receivers));
-  PetscCall(PetscFree(sources.sourceArray));
+  PetscCall(destroyCsemSourceSet(&sources));
 
-  PetscCall(PetscFinalize());
-  return 0;
+  return petgemTeamsFinalize();
 }

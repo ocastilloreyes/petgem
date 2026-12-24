@@ -12,14 +12,14 @@
   <counters enabled="yes">
     <cpu enabled="yes">
       <set enabled="yes" domain="all" changeat-time="0">
-        CYCLES,INSTRUCTIONS
+        PAPI_TOT_INS,PAPI_TOT_CYC
       </set>
   </cpu>
 
   </counters>
 
   <buffer enabled="yes">
-    <size enabled="yes">5000000</size>
+    <size enabled="yes">1000000</size>
     <circular enabled="no" />
   </buffer>
 
@@ -32,6 +32,8 @@
     />
     <flush-sampling-buffer-at-instrumentation-point enabled="yes" />
   </others>
+
+  <burst enabled="no" threshold="500u" mpi-statistics="yes" />
 
   <storage enabled="yes">
     <trace-prefix enabled="yes">TRACE</trace-prefix>

@@ -17,8 +17,14 @@ DOXYGEN_PROJECT = "PETGEM"
 # (page, title, description, headers)
 PAGES = [
     ("kernels", "Kernels and runtime",
-     "Kernel entry points and the run scaffolding they share.",
-     ["kernels.h", "runtime.h"]),
+     "Kernel entry points, the run scaffolding they share and their Extrae "
+     "events.",
+     ["kernels.h", "runtime.h", "trace.h"]),
+    ("teams", "Rank teams and task scheduling",
+     "Split of the MPI ranks into teams before PETSc starts, automatic team "
+     "count, socket alignment, and the static or dynamic assignment of "
+     "frequencies or transmitters to the teams.",
+     ["teams.h", "tasks.h"]),
     ("io", "Input, output and common utilities",
      "Common parameters, bundle loading, output paths and provenance, report "
      "printing, constants and version.",
@@ -35,11 +41,13 @@ PAGES = [
      "Transmitters and dipole sources, field formulation and background "
      "model, fields of a dipole in a layered medium (CSEM); time stepping, "
      "discrete charge and receiver time series (TD-CSEM); 1D boundary "
-     "field, boundary right-hand side and transfer functions (MT).",
-     ["csem.h", "csem_primary.h", "csem_layered.h", "tdcsem.h", "mt.h"]),
+     "field, boundary right-hand side, impedance and tipper and their "
+     "derivatives (MT).",
+     ["csem.h", "csem_primary.h", "csem_layered.h", "tdcsem.h", "mt.h", "mt_transfer.h"]),
     ("inversion", "Inversion",
-     "im.csem parameters, objective and gradient, and the L-BFGS optimizer.",
-     ["inversion.h", "lbfgs.h"]),
+     "Inversion core with its right-hand-side provider and data functional, "
+     "im.csem and im.mt problems, and the L-BFGS optimizer.",
+     ["inversion.h", "inversion_mt.h", "lbfgs.h"]),
 ]
 
 

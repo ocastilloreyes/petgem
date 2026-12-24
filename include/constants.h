@@ -36,22 +36,15 @@ static inline PetscScalar iOmegaMu(PetscReal freq) {
 #define NUM_MATERIALS_ID_COMPONENTS 1  /**< Material-id components per cell. */
 #define FE_NODAL_MAX_ORDER          64 /**< Highest supported order; sizes the 1D factor tables. */
 
-/* Largest DOF counts over the input order range (order = 1..6). These size only
-   the small per-dof work arrays (O(dof) each, ~40 KB on the stack at order=6); the
-   O(dof^2) gradient work arrays are heap-allocated to the actual dof. */
-#define FEM_MAX_ND_DOF 216 /* order*(order+2)*(order+3)/2     at order=6 */
-#define FEM_MAX_H1_DOF 84  /* (order+1)*(order+2)*(order+3)/6 at order=6 */
-
 /**
- * @brief Inversion-kernel array caps (compile-time constants).
- *
- * Sized at struct-definition time so they must be compile-time constants.
- * Bump and recompile if a use case exceeds these; setupInversionSources
- * errors when exceeded, and the fixed-materials option array is sized to
- * the cap on read.
+ * @brief Largest dof counts per cell over the input orders (1 to 6).
  */
+#define FEM_MAX_ND_DOF 216 /**< Nedelec dofs at order 6: order (order + 2) (order + 3) / 2. */
+#define FEM_MAX_H1_DOF 84  /**< Nodal (H1) dofs at order 6: (order + 1) (order + 2) (order + 3) / 6. */
+
+/** @brief Array sizes of the inversion kernels. */
 #define IM_MAX_FIXED_MATERIALS 8  /**< Max number of held-fixed materials. */
-#define IM_MAX_FREQUENCIES     64 /**< Max number of inversion frequencies. */
+#define IM_MAX_FREQUENCIES     64 /**< Max number of im.mt frequencies. */
 
 /** @brief Reference-cell local edge-to-vertex table (defined in constants.c). */
 extern const PetscInt EDGE_VERTICES[NUM_EDGES_PER_CELL][NUM_VERTICES_PER_EDGE];
